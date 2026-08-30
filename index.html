@@ -1096,6 +1096,7 @@
     .voc-inline-speaker.paused-audio{opacity:.55}
     .voc-word-card-body{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
     .voc-example-box{background:#fff;border:1.5px solid #f5d7e6;border-radius:12px;padding:12px 14px}
+    .voc-example-index{font-size:10.5px;font-weight:800;color:var(--deep2);background:var(--pink2);border-radius:20px;padding:2px 9px;display:inline-block;margin-bottom:7px}
     /* white-space:pre-line — giữ dấu xuống dòng \n có sẵn trong dữ liệu (vd giữa
        "Guest:" và "– Staff:") giống cách .voc-hideable (câu Nhật/Việt) đang làm.
        Thiếu dòng này khiến câu ví dụ tiếng Anh luôn dồn thành 1 đoạn liền, không
@@ -11468,7 +11469,134 @@ function renderVocabLessonItems(lesson){
   if(items[0] && items[0].refTable) return renderVocRefTable(items, lesson);
   // ── Dạng 5: checklist (Column 2) ──
   if(items[0] && items[0].checklist) return renderVocChecklist(items, lesson);
-  return items.map((item,i)=>renderVocabItem(item,i,lesson)).join('');
+  return renderVocabItemsGrouped(items, lesson);
+}
+
+// ── Gom các item LIÊN TIẾP trùng từ (cùng word+ipa+pos) — dữ liệu cũ lưu mỗi câu ví dụ
+// thành 1 item riêng nên cùng 1 từ có thể xuất hiện 2-3 lần liền nhau, mỗi lần lặp lại
+// nguyên cả đầu mục (số thứ tự/word/ipa/nút nghe/loại từ/nghĩa) chỉ để đổi câu ví dụ.
+// Ở đây gom lại thành 1 thẻ .voc-word-card duy nhất: đầu mục hiện 1 lần, các câu ví dụ
+// nối tiếp nhau bên dưới và được đánh số "Ví dụ 1/2/3...". KHÔNG đụng tới chỉ số i gốc
+// (i vẫn = vị trí thật trong lesson.content) để không ảnh hưởng audioId/edit dựa vào i.
+// Số thứ tự HIỂN THỊ (displayNo) dùng 1 bộ đếm riêng, tăng dần liên tục 1 đơn vị mỗi thẻ
+// (dù thẻ đó gộp từ 1 hay nhiều item) — để không bị "nhảy số" kiểu 0001 rồi 0003 do id
+// gốc của item thứ 2 trong nhóm (0002) không còn được hiển thị riêng nữa.
+function renderVocabItemsGrouped(items, lesson){
+  const isGroupableType1 = it => it && it.word && !Array.isArray(it.meanings) && !(!it.cloze && !it.word && it.phrase);
+  const out = [];
+  let i = 0;
+  let displayNo = 0;
+  while(i < items.length){
+    const item = items[i];
+    displayNo++;
+    if(isGroupableType1(item)){
+      const group = [{item, i}];
+      let j = i+1;
+      while(
+        j < items.length && isGroupableType1(items[j]) &&
+        items[j].word === item.word &&
+        (items[j].ipa||'') === (item.ipa||'') &&
+        (items[j].pos||'') === (item.pos||'')
+      ){
+        group.push({item: items[j], i: j});
+        j++;
+      }
+      out.push(group.length > 1 ? renderVocabWordGroup(group, lesson, displayNo) : renderVocabItem(item, i, lesson, displayNo));
+      i = j;
+    } else {
+      out.push(renderVocabItem(item, i, lesson, displayNo));
+      i++;
+    }
+  }
+  return out.join('');
+}
+
+// ── Định dạng số thứ tự hiển thị: giữ cùng độ dài số 0 đứng đầu như id gốc (vd id gốc
+// dạng "0001" -> vẫn pad về 4 chữ số: "0002"), nếu id gốc không phải số thuần thì hiện
+// nguyên số đếm (không pad).
+function vocFormatDisplayNo(n, sampleId){
+  const s = String(sampleId==null?'':sampleId);
+  if(/^\d+$/.test(s)) return String(n).padStart(s.length, '0');
+  return String(n);
+}
+
+// ── Thẻ gộp cho 1 nhóm item cùng từ, nhiều câu ví dụ (xem renderVocabItemsGrouped). Đầu mục
+// (số thứ tự/word/ipa/nút nghe/loại từ/nghĩa) lấy theo item ĐẦU nhóm — các item còn lại trong
+// nhóm chỉ đóng góp phần câu ví dụ (+ kanji/từ liên quan/explain riêng nếu có).
+function renderVocabWordGroup(group, lesson, displayNo){
+  const hideCls = vocHideCls();
+  const mainLang = vocMainAudioLang();
+  const first = group[0].item, firstI = group[0].i;
+  const headAudioId = vocLessonItemAudioId(lesson, first, firstI);
+  const idLabel = esc(vocFormatDisplayNo(displayNo, first.id || (firstI+1)));
+  const sec = vocSecondaryMeta();
+
+  const exampleBoxesHtml = group.map(({item,i},gi)=>{
+    const exampleIsObj = item.example && typeof item.example==='object';
+    const exampleText = exampleIsObj ? (item.example.ko || '') : (item.example || item.cloze || '');
+    if(!exampleText) return '';
+    const exampleHighlighted = isJa()
+      ? furiganaWrapPlain(exampleText, (Array.isArray(item.highlight_terms) && item.highlight_terms.length) ? item.highlight_terms : (item.word ? [item.word] : []))
+      : isZh()
+        ? zhPinyinWrapPlain(exampleText, (Array.isArray(item.highlight_terms) && item.highlight_terms.length) ? item.highlight_terms : (item.word ? [item.word] : []))
+        : highlightVocExample(exampleText, item.word, item.highlight_terms);
+    const exampleTrText = exampleIsObj ? vocML(item.example) : vocJpVi(item.jp, item.vi);
+    const exampleTrRaw = exampleIsObj ? (item.example[state.vocabViewLang4||'vi'] || item.example.vi || item.example.en || '') : (state.vocabViewLang==='jp' ? (item.jp||'') : (item.vi||''));
+    const exampleTrLangCode = exampleIsObj ? (VOC_LANG4_META[state.vocabViewLang4||'vi']||{}).code : sec.code;
+    const exampleTrLangLabel = exampleIsObj ? (VOC_LANG4_META[state.vocabViewLang4||'vi']||{}).label : sec.label;
+    const hasExampleTr = exampleIsObj ? !!exampleTrRaw : !!(item.jp||item.vi);
+    const exAudioId = vocLessonItemAudioId(lesson, item, i);
+    return `<div class="voc-example-box">
+      ${group.length>1?`<div class="voc-example-index">Ví dụ ${gi+1}</div>`:''}
+      <div class="voc-example-main">${exampleHighlighted} <button class="voc-inline-speaker" title="Nghe câu" onclick="speakToeicVocabAudio('${exAudioId}','example_en','${escJs(exampleText)}','${mainLang}',this,'${escJs(item.audio_example_url||'')}')">🔊</button></div>
+      ${hasExampleTr?`<div class="voc-example-tr voc-hideable ${hideCls}" onclick="toggleVocSingle(this,event)">${exampleTrText} ${exampleTrRaw?`<button class="voc-inline-speaker" title="Nghe ${esc(exampleTrLangLabel||'')}" onclick="event.stopPropagation();speakToeicVocabAudio('${exAudioId}','example_jp','${escJs(exampleTrRaw)}','${exampleTrLangCode||'vi-VN'}',this)">🔊</button>`:''}</div>`:''}
+    </div>`;
+  }).join('');
+
+  const extrasHtml = group.map(({item})=>{
+    const explain = Array.isArray(item.explain) ? item.explain : [];
+    const hasDetailBlocks = Array.isArray(item.detailBlocks) && item.detailBlocks.length>0;
+    return `${item.kanji?renderVocKanjiBox(item.kanji,hideCls,explain):''}
+      ${item.extra?renderVocExtraBox(item.extra,hideCls,lesson):''}
+      ${hasDetailBlocks?`
+        <details class="voc-explain-details">
+          <summary><span>Explain</span><span class="hint">bấm để mở/đóng</span></summary>
+          <div style="margin-top:8px">${renderVocDetailBlocks(item.detailBlocks)}</div>
+        </details>
+      `: (explain.length&&!item.kanji)?`
+        <details class="voc-explain-details">
+          <summary><span>Explain</span><span class="hint">bấm để mở/đóng</span></summary>
+          <div style="margin-top:8px">
+            ${explain.map((e,ei)=>`<div class="voc-explain-row">
+              <span class="voc-explain-no">${ei+1}</span>
+              <div>${renderVocExplainLine(e.jp,e.vi)}</div>
+            </div>`).join('')}
+          </div>
+        </details>
+      `:''}`;
+  }).join('');
+
+  return `<div class="voc-word-card">
+    <div class="voc-word-card-head">
+      <span class="voc-entry-no">${idLabel}</span>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px">
+          <span class="voc-headword">${isJa() ? furiganaWrapPlain(first.word||'') : isZh() ? zhPinyinWrapPlain(first.word||'') : esc(first.word||'')}</span>
+          ${first.ipa?`<span class="voc-ipa">${esc(first.ipa)}</span>`:''}
+          <button class="voc-sound-btn" onclick="speakToeicVocabAudio('${headAudioId}','word','${escJs(first.word||'')}','${mainLang}',this,'${escJs(first.audio_word_url||'')}')">🔊 Từ</button>
+        </div>
+        <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+          ${first.pos?`<span class="voc-item-pos">${esc(first.pos)}${posLabelVi(first.pos)?` · ${esc(posLabelVi(first.pos))}`:''}</span>`:''}
+          ${first.part?`<span class="voc-item-pos" style="background:var(--lav2);color:var(--lav-deep)">Part ${esc(first.part)}</span>`:''}
+          <span class="voc-hideable ${hideCls}" onclick="toggleVocSingle(this,event)" style="font-weight:700;font-size:12.5px">${vocItemMeaning(first)}</span>
+        </div>
+      </div>
+    </div>
+    <div class="voc-word-card-body">
+      ${exampleBoxesHtml}
+      ${extrasHtml}
+    </div>
+  </div>`;
 }
 
 // ── Dạng 4: refTable — mỗi item: { refTable:true, items:[...], itemsVi:[...], summary, summaryVi } ──
@@ -11556,10 +11684,86 @@ function renderVocChecklist(items, lesson){
   }).join('');
 }
 
-function renderVocabItem(item,i,lesson=null){
+// ── Chuẩn hoá danh sách câu ví dụ của 1 item TỪ VỰNG, hỗ trợ ĐỒNG THỜI 2 định dạng:
+//   - MỚI: item.examples là MẢNG [{id,example,vi,cloze,answer,accept,audio_example_url,...}]
+//     — 1 từ có sẵn nhiều câu ví dụ được gộp chung 1 entry ngay từ dữ liệu (xem
+//     convert_vocab_json.py) — không cần runtime dedup ở renderVocabItemsGrouped nữa.
+//   - CŨ: item.example là 1 chuỗi/OBJECT đơn — trả về mảng 1 phần tử để 2 định dạng
+//     dùng chung được 1 luồng render (vocRenderExampleBox).
+function vocItemExampleList(item){
+  if(Array.isArray(item.examples) && item.examples.length) return item.examples;
+  if(item.example || item.cloze) return [{
+    id: item.id, example: item.example, cloze: item.cloze,
+    answer: item.answer, accept: item.accept, vi: item.vi, jp: item.jp,
+    audio_example_url: item.audio_example_url, highlight_terms: item.highlight_terms
+  }];
+  return [];
+}
+// ── Render 1 ô câu ví dụ (dùng chung cho cả item 1-ví-dụ lẫn item nhiều-ví-dụ). Khi
+// item có >1 ví dụ, mỗi ô được đánh số "Ví dụ 1/2/3..."; audioId ưu tiên lấy đúng id
+// riêng của câu ví dụ đó (entry.id) để không lẫn audio giữa các câu trong cùng 1 từ.
+function vocRenderExampleBox(item, entry, exIdx, total, lesson, i, hideCls, mainLang, sec){
+  const exampleIsObj = entry.example && typeof entry.example==='object';
+  const exampleText = exampleIsObj ? (entry.example.ko || '') : (entry.example || entry.cloze || '');
+  if(!exampleText) return '';
+  const highlightTerms = (Array.isArray(entry.highlight_terms) && entry.highlight_terms.length)
+    ? entry.highlight_terms
+    : ((Array.isArray(item.highlight_terms) && item.highlight_terms.length) ? item.highlight_terms : (item.word ? [item.word] : []));
+  const exampleHighlighted = isJa()
+    ? furiganaWrapPlain(exampleText, highlightTerms)
+    : isZh()
+      ? zhPinyinWrapPlain(exampleText, highlightTerms)
+      : highlightVocExample(exampleText, item.word, highlightTerms);
+  const exampleTrText = exampleIsObj ? vocML(entry.example) : vocJpVi(entry.jp, entry.vi);
+  const exampleTrRaw = exampleIsObj ? (entry.example[state.vocabViewLang4||'vi'] || entry.example.vi || entry.example.en || '') : (state.vocabViewLang==='jp' ? (entry.jp||'') : (entry.vi||''));
+  const exampleTrLangCode = exampleIsObj ? (VOC_LANG4_META[state.vocabViewLang4||'vi']||{}).code : sec.code;
+  const exampleTrLangLabel = exampleIsObj ? (VOC_LANG4_META[state.vocabViewLang4||'vi']||{}).label : sec.label;
+  const hasExampleTr = exampleIsObj ? !!exampleTrRaw : !!(entry.jp||entry.vi);
+  const exAudioId = entry.id || `${vocLessonItemAudioId(lesson, item, i)}${exIdx?('-'+(exIdx+1)):''}`;
+  return `<div class="voc-example-box">
+    ${total>1?`<div class="voc-example-index">Ví dụ ${exIdx+1}</div>`:''}
+    <div class="voc-example-main">${exampleHighlighted} <button class="voc-inline-speaker" title="Nghe câu" onclick="speakToeicVocabAudio('${escJs(exAudioId)}','example_en','${escJs(exampleText)}','${mainLang}',this,'${escJs(entry.audio_example_url||'')}')">🔊</button></div>
+    ${hasExampleTr?`<div class="voc-example-tr voc-hideable ${hideCls}" onclick="toggleVocSingle(this,event)">${exampleTrText} ${exampleTrRaw?`<button class="voc-inline-speaker" title="Nghe ${esc(exampleTrLangLabel||'')}" onclick="event.stopPropagation();speakToeicVocabAudio('${escJs(exAudioId)}','example_jp','${escJs(exampleTrRaw)}','${exampleTrLangCode||'vi-VN'}',this)">🔊</button>`:''}</div>`:''}
+  </div>`;
+}
+// ── "Trải phẳng" (flatten) danh sách item TỪ VỰNG theo TỪNG CÂU VÍ DỤ — dùng CHUNG cho tab
+// Quiz (buildAutoVocabQuizItems) và tab Luyện dịch (renderVocabTranslationTab, mode "Dịch câu
+// ví dụ"): 1 item có N câu trong item.examples[] (định dạng MỚI, qua vocItemExampleList) sẽ được
+// tách thành N "item ảo" độc lập, mỗi item ảo chỉ mang đúng 1 câu (example/cloze/answer/accept/
+// vi/jp/audio_example_url/highlight_terms của riêng câu đó) để 2 tab này tự sinh bài tập/luyện
+// dịch RIÊNG cho từng câu — thay vì trước đây chỉ dùng đúng 1 câu (item.example) của cả item.
+// ĐỊNH DẠNG CŨ (1 câu duy nhất) vẫn cho ra ĐÚNG 1 item ảo/item gốc với id/audio GIỮ NGUYÊN như
+// trước (không đổi hành vi/audio đã lưu) — chỉ câu thứ 2 trở đi của CÙNG 1 item (dữ liệu mới)
+// mới có id/audio riêng biệt.
+function vocExpandItemsByExample(items){
+  const out=[];
+  (items||[]).forEach((it,i)=>{
+    const entries = vocItemExampleList(it);
+    entries.forEach((entry,ei)=>{
+      out.push({
+        ...it,
+        example: entry.example,
+        cloze: entry.cloze,
+        answer: entry.answer,
+        accept: entry.accept,
+        vi: entry.vi,
+        jp: entry.jp,
+        audio_example_url: entry.audio_example_url,
+        highlight_terms: (Array.isArray(entry.highlight_terms) && entry.highlight_terms.length) ? entry.highlight_terms : it.highlight_terms,
+        id: entry.id || (ei>0 ? `${it.id!=null?it.id:(i+1)}-${ei+1}` : it.id),
+        _baseIndex: i,
+        _exIndex: ei,
+        _exTotal: entries.length
+      });
+    });
+  });
+  return out;
+}
+function renderVocabItem(item,i,lesson=null,displayNo=null){
   const hideCls = vocHideCls();
   const sec = vocSecondaryMeta();
   const mainLang = vocMainAudioLang();
+  const shownNo = displayNo!=null ? vocFormatDisplayNo(displayNo, item.id||i+1) : (item.id||i+1);
   // ── Dạng 2: multi-meaning (word + nhiều meanings) ──
   if(Array.isArray(item.meanings)){
     const meaningsHtml = item.meanings.map((m,mi)=>{
@@ -11579,7 +11783,7 @@ function renderVocabItem(item,i,lesson=null){
       <div class="voc-multi-head">
         <div class="voc-multi-head-no">
           <span class="voc-multi-head-no-label">NO.</span>
-          <span class="voc-entry-no">${esc(item.id||i+1)}</span>
+          <span class="voc-entry-no">${esc(shownNo)}</span>
         </div>
         <div class="voc-multi-head-box">
           <div class="voc-multi-head-label">TỪ VỰNG / 見出し語</div>
@@ -11595,7 +11799,7 @@ function renderVocabItem(item,i,lesson=null){
   if(!item.cloze && !item.word && item.phrase){
     return `<div class="voc-word-card"><div class="voc-word-card-body">
       <div style="display:flex;align-items:center;gap:8px">
-        <span class="voc-entry-no">${i+1}</span>
+        <span class="voc-entry-no">${esc(displayNo!=null?vocFormatDisplayNo(displayNo,i+1):(i+1))}</span>
         <span class="voc-headword" style="font-size:16px">${esc(item.phrase)}</span>
         <button class="voc-sound-btn" onclick="speakToeicVocabAudio('${escJs(vocLessonItemAudioId(lesson,item,i))}','word','${escJs(item.phrase)}','${mainLang}',this)">🔊</button>
       </div>
@@ -11605,33 +11809,16 @@ function renderVocabItem(item,i,lesson=null){
   // ── Dạng 1: word-card đầy đủ (mặc định — word list chính + phụ lục 1/2/5, và khoá TOPIK Hàn) ──
   const explain = Array.isArray(item.explain) ? item.explain : [];
   const hasDetailBlocks = Array.isArray(item.detailBlocks) && item.detailBlocks.length>0;
-  // "example" có thể là CHUỖI (dữ liệu cũ — câu ví dụ tiếng chính, dịch nằm ở item.jp/item.vi
-  // rời) HOẶC OBJECT {ko, vi, en?, zh?, ja?} (dữ liệu mới, giáo trình gốc Hàn — câu ví dụ tiếng
-  // Hàn kèm sẵn bản dịch nhiều ngôn ngữ). Tự nhận diện để không vỡ dữ liệu cũ.
-  const exampleIsObj = item.example && typeof item.example==='object';
-  const exampleText = exampleIsObj ? (item.example.ko || '') : (item.example || item.cloze || '');
-  // Khoá học có ngôn ngữ chính là tiếng Nhật (isJa()) → headword/câu ví dụ CHÍNH LÀ tiếng Nhật
-  // (khác với khoá TOEIC gốc, nơi tiếng Nhật chỉ là bản dịch phụ ở field jp/jpMeaning đã có
-  // furiganaWrapPlain() qua vocJpVi()). Trước đây 2 chỗ này luôn render bằng esc()/highlightVocExample()
-  // thô, KHÔNG gọi furiganaWrapPlain() nên nút bật/tắt Furigana không có tác dụng gì ở đây.
-  // Dùng chung engine furigana (+ kèm highlight từ chính qua patterns) với trang Ngữ pháp.
-  const exampleHighlighted = isJa()
-    ? furiganaWrapPlain(exampleText, (Array.isArray(item.highlight_terms) && item.highlight_terms.length) ? item.highlight_terms : (item.word ? [item.word] : []))
-    : isZh()
-      ? zhPinyinWrapPlain(exampleText, (Array.isArray(item.highlight_terms) && item.highlight_terms.length) ? item.highlight_terms : (item.word ? [item.word] : []))
-      : highlightVocExample(exampleText, item.word, item.highlight_terms);
-  // Bản dịch câu ví dụ: dữ liệu mới lấy trực tiếp từ item.example (bỏ qua key "ko"), đi theo
-  // đúng ngôn ngữ đang chọn ở thanh 4 nút (vocML tự fallback vi→en nếu thiếu bản dịch);
-  // dữ liệu cũ vẫn dùng item.jp/item.vi + nhãn/mã ngôn ngữ phụ (sec) như trước.
-  const exampleTrText = exampleIsObj ? vocML(item.example) : vocJpVi(item.jp, item.vi);
-  const exampleTrRaw = exampleIsObj ? (item.example[state.vocabViewLang4||'vi'] || item.example.vi || item.example.en || '') : (state.vocabViewLang==='jp' ? (item.jp||'') : (item.vi||''));
-  const exampleTrLangCode = exampleIsObj ? (VOC_LANG4_META[state.vocabViewLang4||'vi']||{}).code : sec.code;
-  const exampleTrLangLabel = exampleIsObj ? (VOC_LANG4_META[state.vocabViewLang4||'vi']||{}).label : sec.label;
-  const hasExampleTr = exampleIsObj ? !!exampleTrRaw : !!(item.jp||item.vi);
   const audioId = vocLessonItemAudioId(lesson, item, i);
+  // Hỗ trợ NATIVE item.examples[] (mảng nhiều câu ví dụ) SONG SONG với định dạng CŨ (item.example/
+  // item.cloze đơn) — vocItemExampleList tự chuẩn hoá cả 2 định dạng về cùng 1 mảng, vocRenderExampleBox
+  // render từng câu (tự đánh số "Ví dụ 1/2/3..." khi có > 1 câu). Với dữ liệu CŨ (đúng 1 câu),
+  // mảng chỉ có 1 phần tử nên audio/HTML ra giống hệt như trước — không phá dữ liệu cũ.
+  const exampleEntries = vocItemExampleList(item);
+  const exampleBoxesHtml = exampleEntries.map((entry,exIdx)=>vocRenderExampleBox(item, entry, exIdx, exampleEntries.length, lesson, i, hideCls, mainLang, sec)).join('');
   return `<div class="voc-word-card">
     <div class="voc-word-card-head">
-      <span class="voc-entry-no">${esc(item.id||i+1)}</span>
+      <span class="voc-entry-no">${esc(shownNo)}</span>
       <div style="flex:1;min-width:0">
         <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:10px">
           <span class="voc-headword">${isJa() ? furiganaWrapPlain(item.word||'') : isZh() ? zhPinyinWrapPlain(item.word||'') : esc(item.word||'')}</span>
@@ -11646,10 +11833,7 @@ function renderVocabItem(item,i,lesson=null){
       </div>
     </div>
     <div class="voc-word-card-body">
-      ${exampleText?`<div class="voc-example-box">
-        <div class="voc-example-main">${exampleHighlighted} <button class="voc-inline-speaker" title="Nghe câu" onclick="speakToeicVocabAudio('${audioId}','example_en','${escJs(exampleText)}','${mainLang}',this,'${escJs(item.audio_example_url||'')}')">🔊</button></div>
-        ${hasExampleTr?`<div class="voc-example-tr voc-hideable ${hideCls}" onclick="toggleVocSingle(this,event)">${exampleTrText} ${exampleTrRaw?`<button class="voc-inline-speaker" title="Nghe ${esc(exampleTrLangLabel||'')}" onclick="event.stopPropagation();speakToeicVocabAudio('${audioId}','example_jp','${escJs(exampleTrRaw)}','${exampleTrLangCode||'vi-VN'}',this)">🔊</button>`:''}</div>`:''}
-      </div>`:''}
+      ${exampleBoxesHtml}
       ${item.kanji?renderVocKanjiBox(item.kanji,hideCls,explain):''}
       ${item.extra?renderVocExtraBox(item.extra,hideCls,lesson):''}
       ${hasDetailBlocks?`
@@ -12005,13 +12189,18 @@ function normalizeVocAnswer(str){ return String(str??'').trim().toLowerCase().re
 // Không dùng các field review_number/review_options của trang Ôn tập.
 // Ưu tiên highlight_terms để xác định đúng dạng từ đã chia trong câu Hàn;
 // nếu không có thì mới dùng headword khi headword xuất hiện nguyên dạng trong câu.
+// Hỗ trợ NATIVE item.examples[] (mảng nhiều câu ví dụ): mỗi item được "trải phẳng" qua
+// vocExpandItemsByExample() thành N item ảo (N = số câu), MỖI CÂU sinh 1 câu Quiz RIÊNG
+// (điền từ riêng cho từng câu) thay vì chỉ 1 câu Quiz cho cả item như trước. Dữ liệu CŨ
+// (1 câu duy nhất) vẫn ra đúng 1 câu Quiz/item như hành vi gốc.
 function buildAutoVocabQuizItems(items){
-  return (items||[]).map((it,i)=>{
+  const expanded = vocExpandItemsByExample(items);
+  return expanded.map((it,i)=>{
     const example = vocExampleMainText(it).trim();
     if(!example) return null;
 
     const highlights = Array.isArray(it.highlight_terms) ? it.highlight_terms.filter(Boolean) : [];
-    const answer =
+    const answer = it.answer ||
       highlights.find(t=>example.includes(t)) ||
       (it.word && example.includes(it.word) ? it.word : '');
 
@@ -12022,7 +12211,7 @@ function buildAutoVocabQuizItems(items){
       _quizIndex: i,
       cloze: example.replace(answer, '_____'),
       answer,
-      accept: [answer],
+      accept: (Array.isArray(it.accept) && it.accept.length) ? it.accept : [answer],
       _quizExample: example
     };
   }).filter(Boolean);
@@ -12042,7 +12231,7 @@ function renderVocabQuizTab(items){
         <span class="voc-qa-no">${esc(item.id||i+1)}</span>
         <button class="voc-sound-btn" onclick="speakToeicVocabAudio('${audioId}','example_en','${escJs(item._quizExample||vocExampleMainText(item))}','${mainLang}',this,'${escJs(item.audio_example_url||'')}')">🔊 Nghe câu</button>
       </div>
-      <div class="voc-qa-label">Điền từ từ câu ví dụ</div>
+      <div class="voc-qa-label">Điền từ từ câu ví dụ${item._exTotal>1?` <span class="voc-example-index" style="display:inline-block;margin-left:4px">Ví dụ ${item._exIndex+1}/${item._exTotal}</span>`:''}</div>
       <div class="voc-qa-source" style="margin-top:6px">${esc(item.cloze)}</div>
       <input class="voc-answer-input" type="text" placeholder="Nhập từ còn thiếu..." autocomplete="off">
       <div class="voc-qa-feedback"></div>
@@ -12150,6 +12339,17 @@ function vocTranslateAnswerFieldHtml(i, answer, placeholder, multiline){
       </div>
     </div>`;
 }
+// ── Tìm ID audio-TỪ "chính tắc": trong cùng bài học, nếu 1 từ (word+ipa+pos) xuất
+// hiện ở NHIỀU item (do mỗi item chỉ chứa 1 câu ví dụ riêng), phần audio TỪ (phát âm)
+// của các item đó thực chất là 1 file/1 nội dung giống hệt nhau -> luôn quy về ID của
+// item ĐẦU TIÊN chứa từ đó, để không phát/generate/cache trùng nhiều bản audio-từ cho
+// cùng 1 từ. Câu ví dụ (example) KHÔNG dùng hàm này vì mỗi câu có nội dung khác nhau.
+function vocFirstWordAudioId(items, item){
+  if(!item || !item.word) return item ? (item.id) : undefined;
+  const idx = (items||[]).findIndex(it=>it && it.word===item.word && (it.ipa||'')===(item.ipa||'') && (it.pos||'')===(item.pos||''));
+  if(idx===-1) return item.id;
+  return items[idx].id || (idx+1);
+}
 function renderVocabTranslationTab(items){
   const mode = state.vocTranslateMode==='word' ? 'word' : 'example';
   const modeBar = vocTranslateModeBarHtml();
@@ -12162,9 +12362,13 @@ function renderVocabTranslationTab(items){
     usableAll = items.filter(it=>it.word && vocHasAnyMeaning(it));
     if(!usableAll.length) return `${modeBar}<div class="empty"><i class="ti ti-mood-empty"></i>Bài này chưa có dữ liệu nghĩa tiếng Việt phù hợp để Dịch từ.</div>`;
     label = 'Tiếng Việt → ' + mainLangName;
-    buildCard = (item,i) => vocWordCardHtml(item,i,mainLangName,label,mainLang);
+    buildCard = (item,i) => vocWordCardHtml(item,i,mainLangName,label,mainLang,vocFirstWordAudioId(items,item));
   } else {
-    usableAll = items.filter(it=>{
+    // Hỗ trợ NATIVE item.examples[]: "trải phẳng" mỗi item thành N câu ví dụ độc lập (qua
+    // vocExpandItemsByExample) để mỗi câu có 1 thẻ Luyện dịch RIÊNG, thay vì trước đây chỉ
+    // luôn dùng đúng 1 câu (item.example) của cả item. Dữ liệu CŨ (1 câu duy nhất) vẫn ra
+    // đúng 1 thẻ/item như hành vi gốc.
+    usableAll = vocExpandItemsByExample(items).filter(it=>{
       if(!vocExampleMainText(it)) return false;
       if(it.example && typeof it.example==='object') return true; // dữ liệu mới: bản dịch nằm sẵn trong object example
       return !!(it.jp||it.vi);
@@ -12206,14 +12410,15 @@ function renderVocabTranslationTab(items){
     </div>`;
   return `${modeBar}${vocTranslateToolbarHtml()}${navBar}<div class="voc-qa-hw-single">${buildCard(usable[idx], idx)}</div><div id="hw-voc-auto-advance-note" class="hw-auto-advance-note"></div>`;
 }
-function vocWordCardHtml(item,i,mainLangName,label,mainLang){
+function vocWordCardHtml(item,i,mainLangName,label,mainLang,audioIdOverride){
   const answer = item.word;
   const meaningText = vocItemMeaningText(item);
+  const wordAudioId = audioIdOverride || item.id || (i+1);
   return `
   <div class="voc-qa-card">
     <div class="voc-qa-top">
       <span class="voc-qa-no">${esc(item.id||i+1)}</span>
-      <button class="voc-sound-btn" onclick="speakToeicVocabAudio('${esc(item.id||(i+1))}','word','${escJs(answer)}','${mainLang}',this,'${escJs(item.audio_word_url||'')}')">🔊 Đáp án mẫu</button>
+      <button class="voc-sound-btn" onclick="speakToeicVocabAudio('${esc(wordAudioId)}','word','${escJs(answer)}','${mainLang}',this,'${escJs(item.audio_word_url||'')}')">🔊 Đáp án mẫu</button>
     </div>
     <div class="voc-qa-label">${esc(label)}</div>
     <div class="voc-qa-source" style="margin-top:6px">${esc(meaningText)}</div>
@@ -12231,13 +12436,14 @@ function vocExampleCardHtml(item,i,label,mainLang,mainLangName){
   const audioId = item.id || (i+1);
   const mainText = vocExampleMainText(item);
   const trHtml = vocExampleTranslationHtml(item);
+  const exLabelHtml = item._exTotal>1?` <span class="voc-example-index" style="display:inline-block;margin-left:4px">Ví dụ ${item._exIndex+1}/${item._exTotal}</span>`:'';
   return `
   <div class="voc-qa-card">
     <div class="voc-qa-top">
       <span class="voc-qa-no">${esc(item.id||i+1)}</span>
       <button class="voc-sound-btn" onclick="speakToeicVocabAudio('${audioId}','example_en','${escJs(mainText)}','${mainLang}',this,'${escJs(item.audio_example_url||'')}')">🔊 Đáp án mẫu</button>
     </div>
-    <div class="voc-qa-label">${esc(label)}</div>
+    <div class="voc-qa-label">${esc(label)}${exLabelHtml}</div>
     <div class="voc-qa-source" style="margin-top:6px">${trHtml}</div>
     ${vocTranslateAnswerFieldHtml(i, mainText, `Nhập bản dịch tiếng ${mainLangName}...`, true)}
     <div class="voc-qa-reveal-row" style="margin-top:8px">
@@ -18172,12 +18378,6 @@ class HWPad{
       this._activePointerId=e.pointerId;
       this._activePointerType=e.pointerType;
       const p=this._pos(e);
-      // Mốc neo quy đổi e.timeStamp (đồng hồ nội bộ trình duyệt cho sự kiện
-      // con trỏ, tính từ lúc phần cứng ghi nhận điểm — KHÔNG phụ thuộc lúc
-      // nào JS mới rảnh để chạy move()) sang mốc Date.now() (epoch) — chỉ
-      // tính 1 LẦN duy nhất ở đầu mỗi nét, xem giải thích chi tiết ở move().
-      this._strokeClockAnchorReal=Date.now();
-      this._strokeClockAnchorPerf=e.timeStamp;
       this.strokes.push({x:[p.x],y:[p.y],t:[Date.now()]});
       this._lastX=p.x; this._lastY=p.y;
       // Vẽ ngay 1 CHẤM nhỏ tại điểm vừa chạm — cho phản hồi tức thì. Nếu
@@ -18218,22 +18418,17 @@ class HWPad{
       // tốc nét gửi lên bộ nhận diện bị méo, dễ ra kết quả sai dù nét vẽ trên
       // canvas vẫn đúng. Cách chuột không bị vì mỗi pointermove chỉ có 1
       // điểm, tần suất thấp (~60Hz) nên luôn đủ cách nhau về thời gian.
-      // Khắc phục: dùng e.timeStamp CỦA TỪNG ĐIỂM COALESCED (đồng hồ phần
-      // cứng ghi lại đúng lúc bút được lấy mẫu, không phải lúc JS mới rảnh
-      // để chạy move()) rồi quy đổi qua mốc neo Date.now()<->timeStamp đã
-      // lưu ở đầu nét (xem start()). Cách cũ (đo "đã trôi qua bao lâu kể từ
-      // lần move() trước" bằng Date.now() rồi chia đều cho các điểm gộp)
-      // sẽ SAI nếu main thread bị giật/khựng một nhịp giữa 2 lần dispatch
-      // (do Service Worker tải nền, font đang load lại layout...): khoảng
-      // đo được sẽ bị phóng đại đúng bằng thời gian giật đó, kéo theo toàn
-      // bộ các điểm coalesced trong lô bị dàn trải sai lệch tốc độ — vì
-      // Pencil dồn nhiều điểm/sự kiện nên lỗi này lộ rõ, trong khi ngón tay
-      // (1 điểm/sự kiện, không cần chia đều) hầu như không bị ảnh hưởng.
-      const anchorReal=this._strokeClockAnchorReal ?? Date.now();
-      const anchorPerf=this._strokeClockAnchorPerf ?? e.timeStamp;
+      // Khắc phục: chỉ đọc đồng hồ 1 LẦN cho cả lô, rồi chia đều khoảng thời
+      // gian thực đã trôi qua kể từ điểm trước đó cho từng điểm trong lô —
+      // đảm bảo mốc thời gian luôn tăng dần đều, không phụ thuộc độ phân
+      // giải thấp của Date.now().
+      const nowT=Date.now();
+      const prevT=s.t.length?s.t[s.t.length-1]:nowT;
+      const span=Math.max(nowT-prevT,1);
+      const step=span/list.length;
       list.forEach((ev,idx)=>{
         const p=this._pos(ev);
-        s.x.push(p.x); s.y.push(p.y); s.t.push(Math.round(anchorReal+(ev.timeStamp-anchorPerf)));
+        s.x.push(p.x); s.y.push(p.y); s.t.push(Math.round(prevT+step*(idx+1)));
         // QUAN TRỌNG: beginPath() lại cho MỖI đoạn nhỏ, chỉ vẽ từ điểm trước
         // đến điểm này rồi stroke() ngay — nếu path bị nối dồn từ đầu nét
         // (không beginPath lại) thì mỗi lần stroke() phải tô lại TOÀN BỘ nét
