@@ -738,7 +738,10 @@
     .curric-filter-btn{border:1.5px solid var(--brd);background:#fff;border-radius:999px;padding:8px 18px;font-size:13px;font-weight:700;color:#806f7a;cursor:pointer;transition:.15s}
     .curric-filter-btn:hover{border-color:var(--deep);color:var(--deep)}
     .curric-filter-btn.active{background:var(--deep);border-color:var(--deep);color:#fff}
-    .curric-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,168px));justify-content:start;gap:16px}
+    /* auto-fit + 1fr (thay vì auto-fill với track cố định 148-168px) để các
+       thẻ tự giãn đều lấp đầy hàng, tránh bị dồn về bên trái và bỏ trống
+       khoảng lớn bên phải trên các màn hình rộng như iPad. */
+    .curric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:16px}
     .curric-card{background:#fff;border:1.5px solid var(--brd);border-radius:14px;overflow:hidden;cursor:pointer;transition:.18s;display:flex;flex-direction:column}
     .curric-card:hover{box-shadow:0 6px 24px rgba(212,112,154,.18);transform:translateY(-2px);border-color:var(--deep)}
     .curric-card-thumb{aspect-ratio:3/4;height:auto;background:var(--pink2);display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
@@ -762,7 +765,7 @@
     .curric-card-btn{width:100%;margin-top:6px;padding:7px;border-radius:9px;background:var(--deep);color:#fff;border:0;font-size:11.5px;font-weight:800;cursor:pointer;transition:.15s}
     .curric-card-btn:hover{background:var(--deep2)}
     .curric-card-btn.soon{background:var(--brd);color:var(--muted);cursor:default;pointer-events:none}
-    @media(max-width:520px){.curric-grid{grid-template-columns:repeat(auto-fill,minmax(120px,138px));gap:10px}}
+    @media(max-width:520px){.curric-grid{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}}
     /* ── 214 Bộ thủ Khang Hy (module con của Từ vựng, chỉ hiện với tiếng Trung) ── */
     .vocab-main-tabs{display:flex;gap:8px;margin-bottom:18px;flex-wrap:wrap}
     .vocab-main-tab{border:1.5px solid var(--brd);background:#fff;border-radius:12px;padding:9px 16px;font-size:13px;font-weight:800;color:var(--muted);cursor:pointer;transition:.15s;display:flex;align-items:center;gap:6px}
@@ -1888,6 +1891,17 @@
        khác bản popup ở trên: nằm ngay trong thẻ quiz, không che đề bài. */
     .hw-inline-wrap{margin-top:12px;padding:12px;border:1.5px solid var(--brd);border-radius:14px;background:var(--pink2)}
     .hw-inline-canvas-wrap{height:260px;background:#fffdf8}
+    /* Thanh điều hướng (Chuyển gõ hàng loạt / tiến độ / Câu tiếp theo / Thoát)
+       đặt Ở TRÊN cho quiz Tự luận viết tay và Nghe-chép viết tay, thay vì
+       nằm ở cuối thẻ như trước — theo yêu cầu giống layout nút "Câu trước/
+       Câu sau" ở tab Luyện dịch. Dùng chung 1 class cho cả 2 màn. */
+    .quiz-hw-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+    .quiz-hw-topbar-meta{font-size:12.5px;font-weight:900;color:#9b8d97;text-align:center;flex:1}
+    .quiz-hw-topbar-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    @media(max-width:640px){
+      .quiz-hw-topbar{align-items:stretch}.quiz-hw-topbar-meta{order:-1;flex-basis:100%;margin-bottom:4px}
+      .quiz-hw-topbar-actions{margin-left:auto}
+    }
     /* Tự luận viết tay — 1 từ/câu trên mỗi màn hình. */
     .written-one-card{max-width:980px;margin:0 auto;padding:24px;user-select:none;-webkit-user-select:none;-ms-user-select:none;-webkit-touch-callout:none}
     .written-one-meta{font-size:14px;font-weight:800;color:#9b8d97;margin:18px 0 24px;user-select:none;-webkit-user-select:none;-ms-user-select:none;-webkit-touch-callout:none}
@@ -1911,14 +1925,11 @@
     .written-result-audio .btn{background:#fff}
     .written-result-audio .btn.speaking{background:var(--deep);border-color:var(--deep);color:#fff}
     .written-result-audio .btn.paused-audio{background:#fff4d6;border-color:#e0cc4d;color:#9a7a24}
-    .written-one-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px;flex-wrap:wrap}
-    .written-one-footer-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-left:auto}
     @media(max-width:640px){
       .written-one-card{padding:17px 14px}.written-one-prompt{font-size:20px}.written-one-source{font-size:34px}
       .written-one-source.written-one-source-vi{font-size:23px}.written-hw-panel{padding:14px 12px}
       .written-hw-panel .hw-inline-canvas-wrap{height:260px}.written-result-card{grid-template-columns:1fr;text-align:left}
-      .written-result-mascot{width:58px;height:58px}.written-one-footer{align-items:stretch}.written-one-footer-actions{margin-left:0}
-      .written-one-footer-actions .btn{flex:1;justify-content:center}
+      .written-result-mascot{width:58px;height:58px}
     }
     @media(max-width:640px){.hw-grid{grid-template-columns:1fr}}
     /* Danh sách nhiều nghĩa nối bằng "&" (vd cột nguồn trong Quiz điền hàng loạt) — cùng ngôn ngữ
@@ -2792,6 +2803,10 @@ const state = {
   // chế độ viết tay — 0 nghĩa là tắt (phải tự bấm "Câu sau"). Nhớ lựa chọn
   // qua localStorage giống các cài đặt khác.
   hwVocAutoAdvanceSec: (()=>{ const v=parseInt(localStorage.getItem('hls_hw_voc_auto_advance_sec'),10); return Number.isFinite(v)?v:3; })(),
+  // Tương tự hwVocAutoAdvanceSec nhưng dành cho Quiz của Flashcard (Tự luận +
+  // Nghe-chép ở chế độ viết tay) — mặc định TẮT (0) để không thay đổi hành vi
+  // hiện có của người dùng chưa từng bật tính năng này.
+  hwQuizAutoAdvanceSec: (()=>{ const v=parseInt(localStorage.getItem('hls_hw_quiz_auto_advance_sec'),10); return Number.isFinite(v)?v:0; })(),
   flashIndex:0, flashFlipped:false, flashFilter:'all', flashUndo:[], flashJustDragged:false, flashCompleted:false, quiz:null,
   flashFrontMode:'orig', flashVocabOn:true, flashExampleOn:true, flashWriteEnabled:false, flashAutoPlay:null, flashAutoPlaySettings:{flipSec:2,nextSec:2},
   // Chế độ tập trung (focus mode) khi học Flashcard — ẩn sidebar/tab/topbar, phóng to thẻ,
@@ -7255,6 +7270,7 @@ function enterSingleHandwriteMode(){
 }
 function leaveSingleHandwriteMode(){
   const q=state.quiz; if(!q) return;
+  hwQuizClearAutoAdvanceTimer();
   _hwWrittenInlinePad=null; _hwWrittenInlineIdx=null;
   q.handwritingMode=false;
   q.bulkBatchIndex=Math.floor(Math.min(q.index||0,Math.max(0,q.questions.length-1))/BULK_FILL_BATCH);
@@ -7348,7 +7364,7 @@ function renderWrittenQuiz(){
   // người học vẫn thấy lại khung/nút Nhận diện, có thể viết tiếp câu khác nếu
   // muốn, thay vì khung biến mất đột ngột sau khi bấm Kiểm tra.
   const hwInlinePad = hwOn ? `<div class="hw-inline-wrap">
-      <div class="hw-pen-mode-row" style="margin-bottom:8px"><span class="hw-lang-badge">${(isPron && isZh()) ? '✍️ Nhận diện: Pinyin (chữ Latin)' : (isPron && isJa()) ? '✍️ Nhận diện: Furigana (Hiragana/Katakana)' : hwLangLabel(false)}</span>${hwPenModeBadgeHtml()}</div>
+      <div class="hw-pen-mode-row" style="margin-bottom:8px"><span class="hw-lang-badge">${(isPron && isZh()) ? '✍️ Nhận diện: Pinyin (chữ Latin)' : (isPron && isJa()) ? '✍️ Nhận diện: Furigana (Hiragana/Katakana)' : hwLangLabel(false)}</span>${hwPenModeBadgeHtml()}${hwQuizAutoAdvanceBadgeHtml()}</div>
       <div class="hw-canvas-wrap hw-inline-canvas-wrap"><canvas id="hw-written-inline-canvas"></canvas></div>
       <div class="hw-single-result" id="hw-written-inline-result"></div>
       <div class="hw-cell-tools" style="justify-content:center">
@@ -7356,6 +7372,7 @@ function renderWrittenQuiz(){
         <button class="btn btn-sm" onclick="hwWrittenInlineUndo()"><i class="ti ti-arrow-back-up"></i> Hoàn tác</button>
         <button class="btn btn-sm btn-primary" onclick="hwWrittenInlineRecognize()"><i class="ti ti-wand"></i> Nhận diện</button>
       </div>
+      <div id="hw-quiz-auto-advance-note" class="hw-auto-advance-note"></div>
     </div>` : '';
   const lastOk = answered ? !!(state.quiz.answers && state.quiz.answers[state.quiz.index] && state.quiz.answers[state.quiz.index].ok) : false;
   const feedbackMascot = answered ? `<img src="${lastOk?MASCOT.correct:MASCOT.incorrect}" alt="${lastOk?'Mascot khen khi trả lời đúng':'Mascot động viên khi trả lời sai'}" class="ex-feedback-mascot" onerror="this.style.display='none'">` : '';
@@ -7376,7 +7393,7 @@ function renderWrittenQuiz(){
       </div>
     </div>`:'';
     const hwPad=`<div class="written-hw-panel">
-      <div class="written-hw-head"><span class="hw-lang-badge">${state.quiz.type==='written_vi'?hwLangLabel(true):(isPron&&isZh())?'✍️ Nhận diện: Pinyin (chữ Latin)':(isPron&&isJa())?'✍️ Nhận diện: Furigana (Hiragana/Katakana)':hwLangLabel(false)}</span>${hwPenModeBadgeHtml()}</div>
+      <div class="written-hw-head"><span class="hw-lang-badge">${state.quiz.type==='written_vi'?hwLangLabel(true):(isPron&&isZh())?'✍️ Nhận diện: Pinyin (chữ Latin)':(isPron&&isJa())?'✍️ Nhận diện: Furigana (Hiragana/Katakana)':hwLangLabel(false)}</span>${hwPenModeBadgeHtml()}${hwQuizAutoAdvanceBadgeHtml()}</div>
       <div class="hw-canvas-wrap hw-inline-canvas-wrap"><canvas id="hw-written-inline-canvas"></canvas></div>
       <div class="written-recognized" id="hw-written-inline-result">${draft?`Đã nhận diện: <span class="${state.quiz.type==='written_vi'?'':hwLangFontClass()}">${esc(draft)}</span>`:''}</div>
       <div class="hw-cell-tools" style="justify-content:center">
@@ -7384,20 +7401,22 @@ function renderWrittenQuiz(){
         <button class="btn btn-sm" ${answered?'disabled':''} onclick="hwWrittenInlineUndo()"><i class="ti ti-arrow-back-up"></i> Hoàn tác</button>
         <button class="btn btn-sm btn-primary" ${answered?'disabled':''} onclick="hwWrittenInlineRecognize()"><i class="ti ti-wand"></i> Nhận diện</button>
       </div>
+      <div id="hw-quiz-auto-advance-note" class="hw-auto-advance-note"></div>
+    </div>`;
+    const topBar = `<div class="quiz-hw-topbar">
+      <button class="btn btn-sm" onclick="leaveSingleHandwriteMode()"><i class="ti ti-keyboard"></i> Chuyển sang gõ hàng loạt</button>
+      <span class="quiz-hw-topbar-meta">Câu ${state.quiz.index+1} / ${state.quiz.questions.length} · ✅ ${state.quiz.score} đúng</span>
+      <div class="quiz-hw-topbar-actions">
+        ${answered?`<button class="btn btn-primary btn-sm" onclick="nextWrittenQuestion()">${state.quiz.index+1>=state.quiz.questions.length?'Xem kết quả':'Câu tiếp theo (→)'} <i class="ti ti-arrow-right"></i></button>`:''}
+        <button class="btn btn-sm" onclick="state.quiz=null;render()">Thoát</button>
+      </div>
     </div>`;
     return `<div class="quiz-box card written-one-card">
       <div class="progress"><div class="progress-fill" style="width:${state.quiz.index/state.quiz.questions.length*100}%"></div></div>
-      <div class="written-one-meta">Câu ${state.quiz.index+1} / ${state.quiz.questions.length} · ✅ ${state.quiz.score} đúng</div>
+      ${topBar}
       ${writtenOnePrompt(q)}${hwPad}
       ${answered?'':`<button class="btn btn-primary written-check-full" ${draft.trim()?'':'disabled'} onclick="submitWritten()">Kiểm tra</button>`}
       ${resultCard}
-      <div class="written-one-footer">
-        <button class="btn btn-sm" onclick="leaveSingleHandwriteMode()"><i class="ti ti-keyboard"></i> Chuyển sang gõ hàng loạt</button>
-        <div class="written-one-footer-actions">
-          ${answered?`<button class="btn btn-primary" onclick="nextWrittenQuestion()">${state.quiz.index+1>=state.quiz.questions.length?'Xem kết quả':'Câu tiếp theo (→)'} <i class="ti ti-arrow-right"></i></button>`:''}
-          <button class="btn" onclick="state.quiz=null;render()">Thoát</button>
-        </div>
-      </div>
     </div>`;
   }
   return `<div class="quiz-box card"><div class="progress"><div class="progress-fill" style="width:${state.quiz.index/state.quiz.questions.length*100}%"></div></div><div class="quiz-q">${zhWrap(esc(q.prompt))}</div>${hwToggleBtn}<input id="written-answer" class="input ${(isZh()&&!isPron)?'zh-font':(isKo()&&!isPron)?'ko-font':''}" style="margin-top:14px" placeholder="Nhập đáp án..." value="${escAttr(draft)}" oninput="state.quiz.draft=this.value" ${answered?'readonly':''} onkeydown="if(event.key==='Enter'){event.preventDefault(); ${answered?'nextWrittenQuestion()':'submitWritten()'};}">${hwInlinePad}<div id="quiz-feedback" class="hint ${answered?(lastOk?'ok':'bad'):''}" style="display:${state.quiz.feedback?'block':'none'}">${feedbackMascot}${zhWrap(esc(state.quiz.feedback||''))}</div>${audioBtn}<div class="toolbar" style="justify-content:space-between;margin-top:12px"><div class="sub">Câu ${state.quiz.index+1}/${state.quiz.questions.length} • Điểm ${state.quiz.score}</div><div class="toolbar">${answered?`<button class="btn btn-primary" onclick="nextWrittenQuestion()">Câu tiếp theo (→) <i class="ti ti-arrow-right"></i></button>`:`<button class="btn btn-primary" onclick="submitWritten()">Kiểm tra</button>`}<button class="btn" onclick="state.quiz=null;render()">Thoát</button></div></div></div>`;
@@ -7411,6 +7430,7 @@ function writtenOnePrompt(q){
 }
 function toggleWrittenHandwrite(){
   if(state.quiz && ['written_vi','written_term'].includes(state.quiz.type) && state.quiz.handwritingMode){ leaveSingleHandwriteMode(); return; }
+  hwQuizClearAutoAdvanceTimer();
   state.writtenHandwriteOn = !state.writtenHandwriteOn;
   localStorage.setItem('hls_written_handwrite_on', state.writtenHandwriteOn?'1':'0');
   render();
@@ -7431,7 +7451,7 @@ function renderDictationQuiz(q){
   const hwOn = !!state.dictHandwriteOn;
   const hwToggleBtn = `<button class="pinyin-toggle-btn ${hwOn?'active':''}" style="margin-bottom:14px" onclick="toggleDictHandwrite()"><i class="ti ti-pencil"></i> ${hwOn?'Tắt viết tay':'Viết tay'}</button>`;
   const hwInlinePad = hwOn ? `<div class="hw-inline-wrap">
-      <div class="hw-pen-mode-row" style="margin-bottom:8px"><span class="hw-lang-badge">${hwLangLabel(false)}</span>${hwPenModeBadgeHtml()}</div>
+      <div class="hw-pen-mode-row" style="margin-bottom:8px"><span class="hw-lang-badge">${hwLangLabel(false)}</span>${hwPenModeBadgeHtml()}${hwQuizAutoAdvanceBadgeHtml()}</div>
       <div class="hw-canvas-wrap hw-inline-canvas-wrap"><canvas id="hw-dict-inline-canvas"></canvas></div>
       <div class="hw-single-result" id="hw-dict-inline-result"></div>
       <div class="hw-cell-tools" style="justify-content:center">
@@ -7439,9 +7459,35 @@ function renderDictationQuiz(q){
         <button class="btn btn-sm" onclick="hwDictInlineUndo()"><i class="ti ti-arrow-back-up"></i> Hoàn tác</button>
         <button class="btn btn-sm btn-primary" onclick="hwDictInlineRecognize()"><i class="ti ti-wand"></i> Nhận diện</button>
       </div>
+      <div id="hw-quiz-auto-advance-note" class="hw-auto-advance-note"></div>
     </div>` : '';
+  // Chế độ viết tay: đưa "Câu tiếp theo"/"Thoát" lên thanh điều hướng phía
+  // trên (giống layout Câu trước/Câu sau ở tab Luyện dịch), thanh công cụ
+  // dưới cùng chỉ còn Gợi ý/Kiểm tra khi chưa trả lời.
+  const topBar = hwOn ? `<div class="quiz-hw-topbar">
+      <span class="quiz-hw-topbar-meta">Câu ${state.quiz.index+1}/${state.quiz.questions.length} • Điểm ${state.quiz.score}</span>
+      <div class="quiz-hw-topbar-actions">
+        ${answered?`<button class="btn btn-primary btn-sm" onclick="nextWrittenQuestion()">Câu tiếp theo (→) <i class="ti ti-arrow-right"></i></button>`:''}
+        <button class="btn btn-sm" onclick="state.quiz=null;render()">Thoát</button>
+      </div>
+    </div>` : '';
+  const bottomToolbar = hwOn
+    ? (answered ? '' : `<div class="dict-toolbar" style="justify-content:center">
+      <div class="toolbar">
+        <button class="btn" onclick="toggleDictationHints()">💡 Gợi ý (${hinted}/${totalBlanks})</button>
+        <button class="btn btn-primary" onclick="submitWritten()">Kiểm tra</button>
+      </div>
+    </div>`)
+    : `<div class="dict-toolbar">
+      <div class="sub">Câu ${state.quiz.index+1}/${state.quiz.questions.length} • Điểm ${state.quiz.score}</div>
+      <div class="toolbar">
+        ${answered?`<button class="btn btn-primary" onclick="nextWrittenQuestion()">Câu tiếp theo (→) <i class="ti ti-arrow-right"></i></button>`:`<button class="btn" onclick="toggleDictationHints()">💡 Gợi ý (${hinted}/${totalBlanks})</button><button class="btn btn-primary" onclick="submitWritten()">Kiểm tra</button>`}
+        <button class="btn" onclick="state.quiz=null;render()">Thoát</button>
+      </div>
+    </div>`;
   return `<div class="quiz-box card dict-simple">
     <div class="progress"><div class="progress-fill" style="width:${progress}%"></div></div>
+    ${topBar}
     <div class="quiz-q">${isWord?'Nghe audio rồi chép lại từ vựng.':'Nghe audio rồi chép lại câu ví dụ.'}</div>
     ${hwToggleBtn}
     <div class="toolbar" style="justify-content:center;margin-bottom:18px">
@@ -7451,16 +7497,11 @@ function renderDictationQuiz(q){
     <input id="written-answer" value="${escAttr(draft)}" class="dict-hidden-input ${isZh()?'zh-font':isKo()?'ko-font':''}" oninput="dictationDraft(this.value)" ${answered?'readonly':''} onkeydown="if(event.key==='Enter'){event.preventDefault(); ${answered?'nextWrittenQuestion()':'submitWritten()'};}">
     ${hwInlinePad}
     <div id="quiz-feedback" class="dict-feedback ${answered?(lastOk?'ok':'bad'):''}" style="display:${state.quiz.feedback?'block':'none'}">${feedbackMascot}${zhWrap(esc(state.quiz.feedback||''))}</div>
-    <div class="dict-toolbar">
-      <div class="sub">Câu ${state.quiz.index+1}/${state.quiz.questions.length} • Điểm ${state.quiz.score}</div>
-      <div class="toolbar">
-        ${answered?`<button class="btn btn-primary" onclick="nextWrittenQuestion()">Câu tiếp theo (→) <i class="ti ti-arrow-right"></i></button>`:`<button class="btn" onclick="toggleDictationHints()">💡 Gợi ý (${hinted}/${totalBlanks})</button><button class="btn btn-primary" onclick="submitWritten()">Kiểm tra</button>`}
-        <button class="btn" onclick="state.quiz=null;render()">Thoát</button>
-      </div>
-    </div>
+    ${bottomToolbar}
   </div>`;
 }
 function toggleDictHandwrite(){
+  hwQuizClearAutoAdvanceTimer();
   state.dictHandwriteOn = !state.dictHandwriteOn;
   localStorage.setItem('hls_dict_handwrite_on', state.dictHandwriteOn?'1':'0');
   render();
@@ -7657,9 +7698,68 @@ function submitWritten(valOverride){
   state.quiz.draft = val;
   if(isDictFam && q.wordId) applyDictationResultStatus(q, ok);
   render();
+  hwQuizScheduleAutoAdvance();
+}
+// ── Tự động qua câu (chế độ viết tay) cho Quiz của Flashcard — tương tự
+// hwVocScheduleAutoAdvance() ở tab Luyện dịch (Từ vựng). Khác Từ vựng ở chỗ:
+// ở đây "Nhận diện" chỉ điền chữ vào ô đáp án (chưa chấm điểm), nên hẹn giờ
+// chỉ bắt đầu SAU KHI đã bấm "Kiểm tra" (submitWritten) — lúc câu đã có kết
+// quả — chứ không phải ngay sau khi nhận diện xong nét chữ.
+let _hwQuizAutoAdvanceTimer=null;
+function hwQuizClearAutoAdvanceTimer(){
+  if(_hwQuizAutoAdvanceTimer){ clearTimeout(_hwQuizAutoAdvanceTimer); _hwQuizAutoAdvanceTimer=null; }
+  const note=document.getElementById('hw-quiz-auto-advance-note'); if(note) note.textContent='';
+}
+function hwQuizAutoAdvanceActive(){
+  if(!state.quiz) return false;
+  if(['written_vi','written_term'].includes(state.quiz.type)) return !!state.quiz.handwritingMode;
+  if(['written_example','written_pron'].includes(state.quiz.type)) return !!state.writtenHandwriteOn;
+  if(['dictation','dictation_word'].includes(state.quiz.type)) return !!state.dictHandwriteOn;
+  return false;
+}
+function hwQuizScheduleAutoAdvance(){
+  hwQuizClearAutoAdvanceTimer();
+  if(!hwQuizAutoAdvanceActive()) return;
+  const sec=state.hwQuizAutoAdvanceSec;
+  if(!sec) return;
+  const note=document.getElementById('hw-quiz-auto-advance-note');
+  if(note){
+    note.textContent=`⏱️ Tự động qua câu sau ${sec}s — bấm vào đây để huỷ`;
+    note.onclick=()=>{ hwQuizClearAutoAdvanceTimer(); };
+  }
+  _hwQuizAutoAdvanceTimer=setTimeout(()=>{
+    _hwQuizAutoAdvanceTimer=null;
+    nextWrittenQuestion();
+  }, sec*1000);
+}
+function hwQuizAutoAdvanceBadgeHtml(){
+  const sec=state.hwQuizAutoAdvanceSec;
+  const label = sec>0 ? `Tự qua câu: ${sec}s` : 'Tự qua câu: Tắt';
+  return `<button type="button" class="hw-pen-mode-btn" onclick="openHwQuizAutoAdvanceModal()" title="Chỉnh thời gian tự động qua câu tiếp theo sau khi Kiểm tra">${sec>0?'⏱️':'⏸️'} ${esc(label)} <i class="ti ti-chevron-right"></i></button>`;
+}
+function openHwQuizAutoAdvanceModal(){
+  const cur=state.hwQuizAutoAdvanceSec;
+  const opt=(sec)=>`<div class="hw-pen-opt ${cur===sec?'active':''}" onclick="setHwQuizAutoAdvanceSec(${sec})">
+      <div class="hw-pen-opt-icon">${sec===0?'⏸️':'⏱️'}</div>
+      <div class="hw-pen-opt-txt"><div class="hw-pen-opt-title">${sec===0?'Tắt (tự bấm "Câu tiếp theo")':`${sec} giây`}</div></div>
+      ${cur===sec?'<i class="ti ti-check"></i>':''}
+    </div>`;
+  openModal(`<div class="modal-title">⏱️ Tự động qua câu tiếp theo<button class="close" onclick="closeModal()">×</button></div>
+    <div class="hw-modal-title-sub">Áp dụng cho chế độ viết tay ở Quiz Tự luận và Nghe-chép — sau khi bấm "Kiểm tra" (hoặc Enter), sau khoảng thời gian này sẽ tự chuyển sang câu tiếp theo.</div>
+    <div class="hw-pen-opt-list">
+      ${[0,2,3,5,8,10].map(opt).join('')}
+    </div>`);
+}
+function setHwQuizAutoAdvanceSec(sec){
+  state.hwQuizAutoAdvanceSec=sec;
+  localStorage.setItem('hls_hw_quiz_auto_advance_sec', String(sec));
+  closeModal();
+  toast(sec>0 ? `⏱️ Tự động qua câu sau ${sec}s.` : '⏸️ Đã tắt tự động qua câu, bấm "Câu tiếp theo" để chuyển thủ công.');
+  render();
 }
 function nextWrittenQuestion(){
   if(!state.quiz) return;
+  hwQuizClearAutoAdvanceTimer();
   let next=state.quiz.index+1;
   if(state.quiz.handwritingMode && ['written_vi','written_term'].includes(state.quiz.type)){
     while(next<state.quiz.questions.length && ['correct','revealed'].includes(state.quiz.bulkStatus?.[next])) next++;
