@@ -1399,6 +1399,7 @@
     .sort-chip:hover{border-color:var(--deep);background:var(--pink2);color:var(--deep)}
     .sort-chip.dragging{opacity:.4;cursor:grabbing}
     .sort-chip.placed{background:var(--pink2);border-color:var(--deep);color:var(--deep)}
+    #sort-chips .sort-chip.placed{display:none}
     .sort-chip.correct{background:var(--pink2);border-color:var(--deep);color:var(--deep)}
     .sort-chip.incorrect{background:#fff6f0;border-color:#e07a50;color:#c0643a}
     /* Related */
@@ -2882,6 +2883,45 @@ function mascotImg(key, alt, cls=''){
 const uid = () => (crypto?.randomUUID ? crypto.randomUUID() : 'id_'+Date.now()+'_'+Math.random().toString(16).slice(2));
 const esc = v => String(v ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const escAttr = v => esc(v).replace(/`/g,'&#96;');
+
+// ── Hỗ trợ xuống dòng cho các ô nhập bài tập (điền từ, sắp xếp câu, dịch, trắc
+// nghiệm...): trước đây các nơi này chỉ dùng esc()/renderJaSentence() thẳng nên
+// (1) xuống dòng THẬT (phím Enter trong <textarea>) bị trình duyệt gộp thành 1
+// khoảng trắng khi hiển thị lại, và (2) một số bài cũ đã lỡ gõ tay "\n" (2 ký tự
+// \ và n, theo thói quen escape của JSON) thay vì Enter thật thì hiện nguyên chữ
+// "\n" thô. 2 hàm dưới đây chuẩn hoá CẢ 2 trường hợp về lại 1 xuống dòng thật.
+function normalizeManualNewlines(text){
+  return String(text??'').replace(/\\r\\n/g,'\n').replace(/\\n/g,'\n');
+}
+// Chuyển xuống dòng thật thành <br> trong 1 đoạn HTML ĐÃ escape sẵn (gọi SAU
+// esc()/renderJaSentence() — an toàn vì chỉ chèn thêm thẻ <br>, không escape lại).
+function nlToBr(html){ return String(html??'').replace(/\n/g,'<br>'); }
+
+// ── Nhiều đáp án đúng cho 1 câu bài tập (Điền từ / Sắp xếp câu / Luyện dịch):
+// người soạn bài gõ các đáp án được CHẤP NHẬN, cách nhau bằng dấu "|" (vd
+// "được|OK|đồng ý ạ" hoặc với sắp xếp câu: "我很高兴|我很开心" — cùng bộ từ nhưng
+// chấp nhận nhiều thứ tự/diễn đạt khác nhau). Trước đây mỗi câu chỉ lưu được
+// ĐÚNG 1 chuỗi đáp án nên các trường hợp có nhiều cách trả lời đúng đều bị chấm
+// sai oan nếu học viên nhập cách khác — quy ước "|" cho phép nhập thêm mà không
+// cần đổi cấu trúc dữ liệu đã lưu (1 bài cũ chỉ có 1 đáp án vẫn hoạt động y hệt).
+function parseAnswerAlternatives(raw){
+  return String(raw||'').split('|').map(s=>s.trim()).filter(Boolean);
+}
+function normalizeAnswerForCompare(s){
+  return String(s||'').toLowerCase().replace(/[。，！？,!?.、\s]/g,'').trim();
+}
+function answerMatches(userVal, rawAnswer){
+  const alts = parseAnswerAlternatives(rawAnswer);
+  if(!alts.length) return false;
+  const nUser = normalizeAnswerForCompare(userVal);
+  return alts.some(a => normalizeAnswerForCompare(a) === nUser);
+}
+// Hiện các đáp án được chấp nhận khi "Xem đáp án" — nối bằng " / " cho dễ đọc
+// thay vì hiện nguyên dấu "|" thô.
+function formatAnswerForDisplay(raw){
+  return parseAnswerAlternatives(raw).map(a=>normalizeManualNewlines(a)).join(' / ');
+}
+
 // Bọc các đoạn chữ Hán/Hàn trong chuỗi ĐÃ ESCAPE bằng span.zh-font/ko-font để
 // hiển thị đúng font (dùng cho câu hỏi quiz hoặc dòng phản hồi trộn lẫn tiếng
 // Việt + tiếng Trung/Hàn, vd "Chọn nghĩa của: 高度评价" hay "Đúng! Đáp án: 女朋友")
@@ -8500,6 +8540,30 @@ function curricLessonCount(curricId){
   return set.size;
 }
 
+// ── Nhóm mục lục ngữ pháp theo Bài/Chương (g.lesson) của ĐÚNG giáo trình
+// đang chọn. Trước đây sidebar dùng chung allItems của CẢ giáo trình (chỉ lọc
+// theo ngôn ngữ) rồi nhóm theo Cấp độ (g.level, cố định HSK1-9/N5-N1...) —
+// nên các giáo trình khác nhau cùng 1 ngôn ngữ bị gộp chung mục lục, và
+// "Bài/Chương" gõ khi tạo bài (xem openGrammarModal) không được dùng để nhóm
+// dù ô nhập liệu ghi rõ mục đích này. Giờ lọc theo curriculum_id trước, rồi
+// nhóm theo lesson (giống hệt cách pageVocab nhóm theo l.chapter).
+function grammarSidebarGroups(curricId, items){
+  const filtered = curricId ? items.filter(g=>g.curriculum_id===curricId) : items;
+  const map = {};
+  filtered.forEach(g=>{
+    const key = String(g.lesson||'').trim() || '(Chưa phân loại)';
+    (map[key]=map[key]||[]).push(g);
+  });
+  // Sắp theo thứ tự tự nhiên (vd "Bài 2" trước "Bài 10") thay vì alphabet
+  // thuần (sẽ ra "Bài 10" trước "Bài 2"); nhóm chưa phân loại luôn ở cuối.
+  const keys = Object.keys(map).sort((a,b)=>{
+    if(a==='(Chưa phân loại)') return 1;
+    if(b==='(Chưa phân loại)') return -1;
+    return a.localeCompare(b,'vi',{numeric:true});
+  });
+  return { map, keys };
+}
+
 // ── Tải CURRICULA từ Supabase (CẢ 2 project song song) ──
 // Bảng `curricula` không có owner_id/ không theo state.lang riêng lẻ như DS,
 // nên dùng hàm riêng thay vì đi qua lớp DS chung.
@@ -8773,29 +8837,17 @@ function pageGrammar(){
   const curric = CURRICULA.find(x=>x.id===state.currentCurriculumId);
   const allItems = (state.grammar||[]).filter(g=>g.language===state.lang);
 
-  // Build topic groups từ grammar data (group by lesson/topic field hoặc theo level)
-  const levels = grammarLevels();
   const kw = (state.grammarSidebarSearch||'').toLowerCase().trim();
   let items = [...allItems];
   if(kw){
     items = items.filter(g=> grammarSearchText(g).includes(kw));
   }
 
-  // Group by lesson (dùng g.lesson hoặc tách từ title)
-  const topicMap = {};
-  levels.forEach(lv=>{
-    const lvItems = items.filter(g=>g.level===lv);
-    if(lvItems.length) topicMap[lv] = lvItems;
-  });
-  // Fix: các bài có "level" KHÔNG nằm trong danh sách cấp độ chuẩn (vd chương tự
-  // đặt tên riêng như "기본 모음" khi Import JSON) trước đây bị bỏ sót hoàn toàn
-  // khỏi sidebar (import thành công nhưng không hiển thị). Giờ vẫn gom thành
-  // nhóm riêng theo đúng tên level đã lưu, thay vì âm thầm loại bỏ.
-  items.forEach(g=>{
-    const lv = g.level || '(Chưa phân loại)';
-    if(!topicMap[lv]) topicMap[lv] = items.filter(x=>(x.level||'(Chưa phân loại)')===lv);
-  });
-  const topics = Object.keys(topicMap);
+  // Nhóm theo Bài/Chương CỦA GIÁO TRÌNH ĐANG CHỌN — xem grammarSidebarGroups().
+  const { map: topicMap, keys: topics } = grammarSidebarGroups(state.currentCurriculumId, items);
+  // Số bài thực sự thuộc giáo trình đang chọn (để hiện đúng "Tìm thấy X bài",
+  // trước đây đếm nhầm cả bài của giáo trình khác vì items chưa lọc curriculum_id).
+  const curricItemCount = topics.reduce((s,t)=>s+topicMap[t].length,0);
 
   // Sidebar kiểu "drill-down" (giống menu Shop-by-category của Amazon): xem hàm
   // drillSidebarHtml() bên dưới để biết chi tiết 3 chế độ hiển thị (menu nhóm /
@@ -8839,7 +8891,7 @@ function pageGrammar(){
     ${lessonSidebarOpenerHtml()}
     <div class="grammar-sidebar ${state.lessonSidebarOpen?'open':''}">
       ${lessonSidebarCloseHtml()}
-      ${kw?`<div class="grammar-search-count">Tìm thấy ${items.length} bài khớp "${esc(state.grammarSidebarSearch||'')}"</div>`:''}
+      ${kw?`<div class="grammar-search-count">Tìm thấy ${curricItemCount} bài khớp "${esc(state.grammarSidebarSearch||'')}"</div>`:''}
       <div class="grammar-sidebar-list">
         ${sidebarHtml || `<div style="padding:20px;font-size:13px;color:var(--muted);text-align:center">Chưa có bài nào${kw?' khớp tìm kiếm':''}.</div>`}
       </div>
@@ -8964,7 +9016,15 @@ function toggleGrammarTopic(topic, wasOpen){
     // Sửa: luôn đặt cờ false tường minh cho nhóm đang chứa bài active (nếu khác
     // nhóm vừa bấm) ngay khi mở nhóm mới, để fallback không còn gì để nhầm vào.
     const activeItem = (state.grammar||[]).find(x=>x.id===state.currentGrammarId);
-    const activeTopic = activeItem ? (activeItem.level || '(Chưa phân loại)') : null;
+    // FIX (vẫn còn bug "bấm Chương II vẫn hiện Chương I" sau lần fix trước):
+    // nhóm mục lục được XÁC ĐỊNH bằng g.lesson (xem grammarSidebarGroups()),
+    // nhưng dòng dưới lại tính "nhóm đang chứa bài active" theo g.level (Cấp
+    // độ) — 1 field hoàn toàn khác. Vì nhiều bài khác lesson có thể chung 1
+    // level (vd đều "HSK1"), activeTopic tính ra sai key, nên dòng
+    // next[activeTopic]=false không đóng đúng nhóm cũ, khiến fallback ở
+    // drillSidebarHtml() (chưa có cờ tường minh → tự mở nhóm chứa activeId)
+    // vẫn chọn nhầm lại nhóm cũ cho tới khi bấm "←". Phải dùng đúng g.lesson.
+    const activeTopic = activeItem ? (String(activeItem.lesson||'').trim() || '(Chưa phân loại)') : null;
     const next = {};
     if(activeTopic && activeTopic!==topic) next[activeTopic] = false;
     next[topic] = true;
@@ -8992,7 +9052,9 @@ function openGrammarDetail(id){
   // Đóng hết các nhóm (topic) khác trong sidebar, chỉ giữ mở đúng nhóm chứa
   // bài vừa chọn — tránh sidebar dài dằng dặc vì nhiều nhóm cùng mở lúc trước.
   const gSel = (state.grammar||[]).find(x=>x.id===id);
-  const gTopic = gSel ? (gSel.level || '(Chưa phân loại)') : null;
+  // Cùng loại lỗi field mismatch như trong toggleGrammarTopic() ở trên: phải
+  // dùng g.lesson (đúng field dùng để nhóm) chứ không phải g.level.
+  const gTopic = gSel ? (String(gSel.lesson||'').trim() || '(Chưa phân loại)') : null;
   state.grammarOpenTopics = gTopic ? {[gTopic]: true} : {};
   state.currentGrammarId=id; state.pinyinHidden=false; state.exMode='translate'; state.exIndex=0; state.exScore={ok:0,bad:0}; state.trainingQuiz=null; state.lessonSidebarOpen=false;
   // Nếu đang có từ khoá tìm kiếm (bấm vào 1 kết quả tìm kiếm ở sidebar) → lưu lại
@@ -9552,10 +9614,10 @@ function pageGrammarDetail(){
       </div>
       <div class="ex-prompt">
         <div class="ex-prompt-dir">${dirIcon}</div>
-        <div class="${promptClass}">${isZhToVi ? renderJaSentence(item?.prompt||'', []) : esc(item?.prompt||'')}</div>
+        <div class="${promptClass}">${isZhToVi ? nlToBr(renderJaSentence(normalizeManualNewlines(item?.prompt||''), [])) : nlToBr(esc(normalizeManualNewlines(item?.prompt||'')))}</div>
       </div>
       <div class="ex-input-area">
-        <textarea id="ex-input" class="ex-textarea" rows="3" placeholder="${escAttr(inputPlaceholder)}" data-answer="${escAttr(item?.answer||'')}" data-explanation="${escAttr(item?.explanation||'')}"></textarea>
+        <textarea id="ex-input" class="ex-textarea" rows="3" placeholder="${escAttr(inputPlaceholder)}" data-answer="${escAttr(item?.answer||'')}" data-explanation="${escAttr(normalizeManualNewlines(item?.explanation||''))}"></textarea>
         <div id="ex-feedback" class="ex-feedback"></div>
         <div id="ex-answer" class="ex-answer-reveal"></div>
         <div id="ex-explain" class="ex-explain-box"></div>
@@ -9570,8 +9632,11 @@ function pageGrammarDetail(){
     // Trắc nghiệm mode
     const item = mcqItems[exIdx] || mcqItems[0];
     const optKeys = ['A','B','C','D'].filter(k => item?.options?.[k]);
-    const optsHtml = optKeys.map(k=>`<button class="ex-mcq-option-btn" data-key="${k}" onclick="mcqSelect('${k}','${escAttr(item?.answer||'')}','${escAttr(item?.explanation||'')}')">
-        <span class="ex-mcq-option-letter">${k}</span><span>${renderJaSentence(item.options[k], [])}</span>
+    // Đọc đáp án/giải thích qua data-* thay vì nhồi trực tiếp vào onclick(...) như
+    // trước — nếu văn bản có xuống dòng thật thì chèn thẳng vào chuỗi JS trong
+    // onclick sẽ vỡ cú pháp (chuỗi JS thường không được chứa xuống dòng thật).
+    const optsHtml = optKeys.map(k=>`<button class="ex-mcq-option-btn" data-key="${k}" data-answer="${escAttr(item?.answer||'')}" data-explanation="${escAttr(normalizeManualNewlines(item?.explanation||''))}" onclick="mcqSelect(this)">
+        <span class="ex-mcq-option-letter">${k}</span><span>${nlToBr(renderJaSentence(normalizeManualNewlines(item.options[k]||''), []))}</span>
       </button>`).join('');
     exerciseBody = `
     <div class="ex-card">
@@ -9581,7 +9646,7 @@ function pageGrammarDetail(){
       </div>
       <div class="ex-prompt">
         <div class="ex-prompt-dir" style="background:var(--pink2);border-color:var(--pink);color:var(--deep)">✅ Trắc nghiệm</div>
-        <div class="ex-prompt-text">${renderJaSentence(item?.question||'', [])}</div>
+        <div class="ex-prompt-text">${nlToBr(renderJaSentence(normalizeManualNewlines(item?.question||''), []))}</div>
       </div>
       <div class="ex-input-area">
         <div id="ex-mcq-options" class="ex-mcq-options">${optsHtml}</div>
@@ -9598,7 +9663,7 @@ function pageGrammarDetail(){
     // Tách quanh dấu ___ (chỗ trống) TRƯỚC khi thêm furigana cho từng đoạn — để chỗ trống
     // luôn hiển thị đúng ngay cả khi furigana của đoạn đó còn đang tải bất đồng bộ (tránh
     // trường hợp phần "___" gốc bị lộ ra do bản furigana nạp sau ghi đè mất khoảng trống).
-    const displayPrompt = String(item?.prompt||'').split('___').map(part => renderJaSentence(part, [])).join('<span class="ex-fill-blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>');
+    const displayPrompt = normalizeManualNewlines(item?.prompt||'').split('___').map(part => nlToBr(renderJaSentence(part, []))).join('<span class="ex-fill-blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>');
     exerciseBody = `
     <div class="ex-card">
       <div class="ex-card-head">
@@ -9610,7 +9675,7 @@ function pageGrammarDetail(){
         <div class="ex-prompt-text">${displayPrompt}</div>
       </div>
       <div class="ex-input-area">
-        <textarea id="ex-input" class="ex-textarea" rows="1" placeholder="Nhập từ/cụm từ điền vào chỗ trống..." data-answer="${escAttr(item?.answer||'')}" data-explanation="${escAttr(item?.explanation||'')}"></textarea>
+        <textarea id="ex-input" class="ex-textarea" rows="1" placeholder="Nhập từ/cụm từ điền vào chỗ trống..." data-answer="${escAttr(item?.answer||'')}" data-explanation="${escAttr(normalizeManualNewlines(item?.explanation||''))}"></textarea>
         <div id="ex-feedback" class="ex-feedback"></div>
         <div id="ex-answer" class="ex-answer-reveal"></div>
         <div id="ex-explain" class="ex-explain-box"></div>
@@ -9624,7 +9689,7 @@ function pageGrammarDetail(){
   } else {
     // Sort mode
     const item = sortItems[exIdx] || sortItems[0];
-    const wordChips = (item?.words||[]).map((w,i)=>`<span class="sort-chip" draggable="true" data-word="${escAttr(w)}" data-idx="${i}" ondragstart="sortDragStart(event,${i})" ondragend="sortDragEnd(event)">${renderJaSentence(w, [])}</span>`).join('');
+    const wordChips = (item?.words||[]).map((w,i)=>`<span class="sort-chip" draggable="true" data-word="${escAttr(w)}" data-idx="${i}" ondragstart="sortDragStart(event,${i})" ondragend="sortDragEnd(event)" onclick="sortPoolChipClick(this)" title="Click để chọn, hoặc kéo thả">${renderJaSentence(w, [])}</span>`).join('');
     exerciseBody = `
     <div class="ex-card">
       <div class="ex-card-head">
@@ -9636,15 +9701,19 @@ function pageGrammarDetail(){
         <div class="ex-prompt-text" style="font-size:14px;color:var(--muted)">Sắp xếp các từ thành câu đúng</div>
       </div>
       <div class="ex-input-area">
-        <div id="sort-drop" class="sort-drop-zone" ondragover="sortDragOver(event)" ondrop="sortDrop(event)" ondragleave="sortDragLeave(event)">
-          <span id="sort-drop-hint" style="font-size:13px;color:var(--muted)">Kéo thả các từ vào đây...</span>
+        <div id="sort-drop" class="sort-drop-zone" ondragover="sortZoneDragOver(event)" ondrop="sortZoneDrop(event)" ondragleave="sortDragLeave(event)">
+          <span id="sort-drop-hint" style="font-size:13px;color:var(--muted)">Kéo thả hoặc click chọn các từ bên dưới...</span>
         </div>
         <div class="sort-chips" id="sort-chips">${wordChips}</div>
         <div id="ex-feedback" class="ex-feedback"></div>
         <div id="ex-answer" class="ex-answer-reveal"></div>
         <div id="ex-explain" class="ex-explain-box"></div>
         <div class="ex-actions">
-          <button class="ex-btn-check" onclick="sortCheck('${escAttr(item?.sentence||'')}','${escAttr(item?.explanation||'')}')"><i class="ti ti-check"></i> Kiểm tra</button>
+          <!-- FIX: trước đây gọi sortCheck('...','...') nhồi thẳng đáp án/giải thích vào
+               chuỗi onclick — giống lỗi đã sửa ở mcqSelect (xem comment phía trên optsHtml):
+               nếu phần giải thích có xuống dòng THẬT thì chuỗi JS trong onclick sẽ vỡ cú
+               pháp (mất luôn cả sự kiện click). Đổi sang đọc qua data-* + sortCheck(this). -->
+          <button class="ex-btn-check" data-answer="${escAttr(item?.sentence||'')}" data-explanation="${escAttr(normalizeManualNewlines(item?.explanation||''))}" onclick="sortCheck(this)"><i class="ti ti-check"></i> Kiểm tra</button>
           <button id="ex-reveal-btn" class="ex-btn-reveal" onclick="exReveal()"><i class="ti ti-eye"></i> Xem đáp án</button>
           <button id="ex-next-btn" class="ex-btn-next" onclick="exNext(${exIdx+1},${totalItems},'${escAttr(exMode)}')"><i class="ti ti-arrow-right"></i> Tiếp theo</button>
           <button class="btn btn-sm" onclick="sortReset()" style="margin-left:auto"><i class="ti ti-refresh"></i></button>
@@ -9813,20 +9882,14 @@ function pageGrammarDetail(){
   if(state.currentCurriculumId){
     const curric = CURRICULA.find(x=>x.id===state.currentCurriculumId);
     const allItems = (state.grammar||[]).filter(gi=>gi.language===state.lang);
-    const levels = grammarLevels();
     const kw = (state.grammarSidebarSearch||'').toLowerCase().trim();
     let sidebarItems = [...allItems];
     if(kw) sidebarItems = sidebarItems.filter(gi=>grammarSearchText(gi).includes(kw));
-    const topicMap = {};
-    levels.forEach(lv=>{ const lvItems=sidebarItems.filter(gi=>gi.level===lv); if(lvItems.length) topicMap[lv]=lvItems; });
-    // Fix (giống pageGrammar): bài có "level" tự đặt, không nằm trong danh sách
-    // chuẩn (vd "기본 모음") vẫn phải hiện thành nhóm riêng ở sidebar, thay vì
-    // biến mất khi mở trang chi tiết.
-    sidebarItems.forEach(gi=>{
-      const lv = gi.level || '(Chưa phân loại)';
-      if(!topicMap[lv]) topicMap[lv] = sidebarItems.filter(x=>(x.level||'(Chưa phân loại)')===lv);
-    });
-    const topics = Object.keys(topicMap);
+    // Nhóm theo Bài/Chương CỦA GIÁO TRÌNH ĐANG CHỌN — xem grammarSidebarGroups()
+    // (trước đây trang chi tiết nhóm theo Cấp độ và không lọc curriculum_id,
+    // giống lỗi ở pageGrammar).
+    const { map: topicMap, keys: topics } = grammarSidebarGroups(state.currentCurriculumId, sidebarItems);
+    const curricItemCount = topics.reduce((s,t)=>s+topicMap[t].length,0);
     const sidebarHtml = drillSidebarHtml(topicMap, topics, {
       kw, activeId: state.currentGrammarId, openState: state.grammarOpenTopics,
       toggleFn: 'toggleGrammarTopic', itemOnclickFn: id=>`openGrammarDetail('${id}')`,
@@ -9856,7 +9919,7 @@ function pageGrammarDetail(){
       ${lessonSidebarOpenerHtml()}
       <div class="grammar-sidebar ${state.lessonSidebarOpen?'open':''}">
         ${lessonSidebarCloseHtml()}
-        ${kw?`<div class="grammar-search-count">Tìm thấy ${sidebarItems.length} bài khớp "${esc(state.grammarSidebarSearch||'')}"</div>`:''}
+        ${kw?`<div class="grammar-search-count">Tìm thấy ${curricItemCount} bài khớp "${esc(state.grammarSidebarSearch||'')}"</div>`:''}
         <div class="grammar-sidebar-list">${sidebarHtml||`<div style="padding:20px;font-size:13px;color:var(--muted);text-align:center">Chưa có bài nào${kw?' khớp tìm kiếm':''}.</div>`}</div>
       </div>
       <div class="grammar-content-panel">${body}</div>
@@ -13820,7 +13883,7 @@ function exShowExplain(text){
   if(!box) return;
   if(!text){ box.style.display='none'; box.innerHTML=''; return; }
   box.style.display='block';
-  box.innerHTML = `<b>💡 Giải thích:</b><br>${esc(text)}`;
+  box.innerHTML = `<b>💡 Giải thích:</b><br>${nlToBr(esc(normalizeManualNewlines(text)))}`;
 }
 
 function exCheck(){
@@ -13833,9 +13896,9 @@ function exCheck(){
   const userVal = ta.value.trim();
   if(!userVal){ fb.style.display='block'; fb.className='ex-feedback bad'; fb.textContent='Vui lòng nhập câu trả lời.'; return; }
   const answer = ta.dataset.answer||'';
-  // Flexible check: normalize spaces, punctuation
-  const norm = s => s.toLowerCase().replace(/[。，！？,!?.、\s]/g,'').trim();
-  const isOk = norm(userVal) === norm(answer);
+  // Hỗ trợ nhiều đáp án đúng (phân cách bằng "|", xem answerMatches/parseAnswerAlternatives)
+  // thay vì chỉ so khớp đúng 1 chuỗi đáp án duy nhất như trước.
+  const isOk = answerMatches(userVal, answer);
   ta.className = 'ex-textarea '+(isOk?'correct':'incorrect');
   fb.style.display='block';
   fb.className = 'ex-feedback '+(isOk?'ok':'bad');
@@ -13857,7 +13920,9 @@ function exReveal(){
   const nextBtn = document.getElementById('ex-next-btn');
   if(!ta||!ansEl) return;
   ansEl.style.display='block';
-  ansEl.innerHTML = `<span style="font-size:12px;font-weight:900;color:var(--sun-deep)">💡 Đáp án:</span><br>${esc(ta.dataset.answer||'')}`;
+  // Hiện TẤT CẢ các đáp án được chấp nhận (nối bằng " / "), không chỉ đáp án đầu tiên
+  // — xem formatAnswerForDisplay/parseAnswerAlternatives.
+  ansEl.innerHTML = `<span style="font-size:12px;font-weight:900;color:var(--sun-deep)">💡 Đáp án:</span><br>${nlToBr(esc(formatAnswerForDisplay(ta.dataset.answer||'')))}`;
   exShowExplain(ta.dataset.explanation||'');
   if(!state.exScore) state.exScore={ok:0,bad:0};
   state.exScore.bad++;
@@ -13877,12 +13942,15 @@ function exNext(nextIdx, total, mode){
   render();
 }
 
-function mcqSelect(key, correctKey, explanation){
+function mcqSelect(btnEl){
   const wrap = document.getElementById('ex-mcq-options');
   const fb = document.getElementById('ex-feedback');
   const nextBtn = document.getElementById('ex-next-btn');
   if(!wrap || wrap.dataset.done) return;
   wrap.dataset.done = '1';
+  const key = btnEl.dataset.key;
+  const correctKey = btnEl.dataset.answer||'';
+  const explanation = btnEl.dataset.explanation||'';
   const isOk = key === correctKey;
   [...wrap.querySelectorAll('.ex-mcq-option-btn')].forEach(btn=>{
     btn.disabled = true;
@@ -13900,64 +13968,162 @@ function mcqSelect(key, correctKey, explanation){
   if(nextBtn) nextBtn.style.display='inline-flex';
 }
 
-// ── Drag-sort helpers ────────────────────────────────────────
+// ── Drag-sort + click-to-pick helpers ──────────────────────────
+// Hỗ trợ 2 cách chọn từ: (1) kéo-thả từ khung nguồn vào khung đáp án, hoặc
+// click trực tiếp vào từ; (2) kéo-thả để đổi chỗ thứ tự các từ ĐÃ nằm trong
+// khung đáp án (reorder). Dùng chung 1 bộ state để phân biệt nguồn kéo là
+// "pool" (khung nguồn, thêm từ mới) hay "zone" (khung đáp án, sắp lại thứ tự).
 let _dragIdx = null;
+let _dragSource = null;      // 'pool' | 'zone'
+let _dragEl = null;          // chip đang kéo, khi nguồn là 'zone'
+let _dragPoolChip = null;    // chip nguồn trong pool, khi nguồn là 'pool'
+let _dragInsertBefore = null;// vị trí chèn (element) khi thả từ mới từ pool vào giữa các chip đã đặt
+
 function sortDragStart(e, idx){
   _dragIdx = idx;
-  const chip = e.target;
-  chip.classList.add('dragging');
+  _dragSource = 'pool';
+  _dragPoolChip = e.target;
+  e.target.classList.add('dragging');
   e.dataTransfer.effectAllowed = 'move';
-  e.dataTransfer.setData('text/plain', chip.dataset.word);
+  e.dataTransfer.setData('text/plain', e.target.dataset.word);
 }
-function sortDragEnd(e){ e.target.classList.remove('dragging'); }
-function sortDragOver(e){ e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+function sortPlacedDragStart(e, chipEl){
+  _dragSource = 'zone';
+  _dragEl = chipEl;
+  chipEl.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', chipEl.dataset.word);
+}
+function sortDragEnd(e){
+  e.target.classList.remove('dragging');
+  _dragSource = null; _dragEl = null; _dragPoolChip = null; _dragInsertBefore = null;
+}
 function sortDragLeave(e){ e.currentTarget.classList.remove('drag-over'); }
-function sortDrop(e){
+
+// Tìm chip liền kề gần con trỏ nhất để xác định vị trí chèn/đổi chỗ, có tính
+// đến việc các chip tự xuống dòng (flex-wrap) — ưu tiên chip cùng hàng với
+// con trỏ trước, rồi so theo trục ngang trong hàng đó.
+function sortFindAfterElement(container, x, y, excludeEl){
+  const chips = [...container.querySelectorAll('.sort-chip')].filter(c=>c!==excludeEl);
+  if(!chips.length) return null;
+  let rowChip=null, rowDist=Infinity;
+  for(const chip of chips){
+    const box = chip.getBoundingClientRect();
+    const cy = box.top + box.height/2;
+    const d = Math.abs(y-cy);
+    if(d < rowDist){ rowDist=d; rowChip=chip; }
+  }
+  if(!rowChip) return null;
+  const rBox = rowChip.getBoundingClientRect();
+  const rowChips = chips.filter(c=>{ const b=c.getBoundingClientRect(); return b.top < rBox.bottom && b.bottom > rBox.top; })
+    .sort((a,b)=>a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+  for(const chip of rowChips){
+    const box = chip.getBoundingClientRect();
+    if(x < box.left + box.width/2) return chip;
+  }
+  const last = rowChips[rowChips.length-1];
+  const next = last?.nextElementSibling;
+  return (next && next.classList && next.classList.contains('sort-chip')) ? next : null;
+}
+function sortZoneDragOver(e){
   e.preventDefault();
   const zone = document.getElementById('sort-drop');
+  if(!zone) return;
+  zone.classList.add('drag-over');
+  const after = sortFindAfterElement(zone, e.clientX, e.clientY, _dragSource==='zone' ? _dragEl : null);
+  if(_dragSource==='zone' && _dragEl){
+    // Đang kéo 1 từ đã đặt sẵn để đổi chỗ — di chuyển ngay trong DOM để người
+    // dùng thấy vị trí mới theo thời gian thực.
+    if(after==null) zone.appendChild(_dragEl);
+    else if(after!==_dragEl) zone.insertBefore(_dragEl, after);
+  } else {
+    // Đang kéo 1 từ mới từ khung nguồn — chỉ ghi nhớ điểm chèn, thêm chip
+    // thật vào lúc thả (drop).
+    _dragInsertBefore = after;
+  }
+}
+function sortFindPoolChipByWord(word){
+  const srcChips = document.getElementById('sort-chips');
+  return srcChips ? [...srcChips.querySelectorAll('.sort-chip')].find(c=>c.dataset.word===word && !c.classList.contains('placed')) : null;
+}
+// Tạo 1 chip đã đặt trong khung đáp án, chèn trước `beforeEl` (hoặc cuối nếu
+// null). Chip này vừa click được để trả về khung nguồn, vừa kéo-thả được để
+// đổi thứ tự với các chip khác đang có trong khung đáp án.
+function sortInsertPlacedChip(srcChip, word, beforeEl){
+  const zone = document.getElementById('sort-drop');
   const hint = document.getElementById('sort-drop-hint');
+  if(!zone || !srcChip) return;
+  srcChip.classList.add('placed');
+  const placed = document.createElement('span');
+  placed.className = 'sort-chip placed';
+  placed.dataset.word = word;
+  placed.draggable = true;
+  placed.title = 'Kéo để đổi vị trí, click để trả lại khung nguồn';
+  placed.innerHTML = renderJaSentence(word, []);
+  placed.addEventListener('dragstart', (ev)=>sortPlacedDragStart(ev, placed));
+  placed.addEventListener('dragend', sortDragEnd);
+  placed.addEventListener('click', ()=>{
+    placed.remove();
+    srcChip.classList.remove('placed');
+    if(hint && zone.querySelectorAll('.sort-chip').length===0) hint.style.display='';
+  });
+  if(hint) hint.style.display='none';
+  if(beforeEl && beforeEl.parentNode===zone) zone.insertBefore(placed, beforeEl);
+  else zone.appendChild(placed);
+}
+// Click trực tiếp vào 1 từ trong khung nguồn (thay thế/bổ sung cho kéo-thả).
+function sortPoolChipClick(chipEl){
+  if(!chipEl || chipEl.classList.contains('placed')) return;
+  sortInsertPlacedChip(chipEl, chipEl.dataset.word, null);
+}
+function sortZoneDrop(e){
+  e.preventDefault();
+  const zone = document.getElementById('sort-drop');
   if(!zone) return;
   zone.classList.remove('drag-over');
+  if(_dragSource==='zone' && _dragEl){
+    // Đã được sắp xếp lại vị trí ngay trong lúc dragover ở trên rồi, không cần làm gì thêm.
+    return;
+  }
   const word = e.dataTransfer.getData('text/plain');
   if(!word) return;
-  // Move chip from source list to drop zone
-  const srcChips = document.getElementById('sort-chips');
-  const srcChip = srcChips ? [...srcChips.querySelectorAll('.sort-chip')].find(c=>c.dataset.word===word&&!c.classList.contains('placed')) : null;
+  const srcChip = (_dragPoolChip && _dragPoolChip.dataset.word===word && !_dragPoolChip.classList.contains('placed'))
+    ? _dragPoolChip : sortFindPoolChipByWord(word);
   if(!srcChip) return;
-  srcChip.classList.add('placed');
-  // Create placed chip in zone
-  const placed = document.createElement('span');
-  placed.className='sort-chip placed';
-  placed.dataset.word=word;
-  placed.textContent=word;
-  placed.title='Click để trả lại';
-  placed.onclick=()=>{ placed.remove(); srcChip.classList.remove('placed'); if(hint&&zone.querySelectorAll('.sort-chip').length===0) hint.style.display=''; };
-  if(hint) hint.style.display='none';
-  zone.appendChild(placed);
+  sortInsertPlacedChip(srcChip, word, _dragInsertBefore);
 }
-function sortCheck(answer, explanation){
+function sortCheck(btnEl){
   const zone = document.getElementById('sort-drop');
   const fb = document.getElementById('ex-feedback');
   const ansEl = document.getElementById('ex-answer');
   const revBtn = document.getElementById('ex-reveal-btn');
   const nextBtn = document.getElementById('ex-next-btn');
   if(!zone||!fb) return;
+  // Đọc đáp án/giải thích qua data-* (xem comment cạnh nút "Kiểm tra") thay vì
+  // nhận trực tiếp làm tham số nhồi qua chuỗi onclick — an toàn với xuống dòng thật.
+  const answer = btnEl?.dataset?.answer||'';
+  const explanation = btnEl?.dataset?.explanation||'';
   const placed = [...zone.querySelectorAll('.sort-chip')].map(c=>c.dataset.word);
   if(placed.length===0){ fb.style.display='block'; fb.className='ex-feedback bad'; fb.textContent='Hãy kéo các từ vào ô trên.'; return; }
   const userSentence = placed.join('');
   const norm = s => s.replace(/[\s，。！？,!?.]/g,'').trim();
-  const isOk = norm(userSentence) === norm(answer);
+  // Hỗ trợ nhiều thứ tự/cách diễn đạt đúng (phân cách bằng "|" trong ô đáp án của
+  // editor) — khớp đúng 1 trong các đáp án được chấp nhận là đủ, xem
+  // parseAnswerAlternatives (dùng chung với "Điền từ"/"Luyện dịch" ở exCheck()).
+  const answerAlts = parseAnswerAlternatives(answer);
+  const isOk = answerAlts.some(alt => norm(userSentence) === norm(alt));
   fb.style.display='block'; fb.className='ex-feedback '+(isOk?'ok':'bad');
   fb.innerHTML = `<img src="${isOk?MASCOT.correct:MASCOT.incorrect}" alt="${isOk?'Mascot khen khi trả lời đúng':'Mascot ngạc nhiên khi trả lời sai'}" class="ex-feedback-mascot" onerror="this.style.display='none'">`+(isOk ? '✔ Chính xác!' : '✘ Thứ tự chưa đúng. Bạn có thể điều chỉnh hoặc xem đáp án.');
   if(!state.exScore) state.exScore={ok:0,bad:0};
-  if(isOk){ state.exScore.ok++; revBtn.style.display='none'; nextBtn.style.display='inline-flex'; exShowExplain(explanation||''); }
+  if(isOk){ state.exScore.ok++; revBtn.style.display='none'; nextBtn.style.display='inline-flex'; exShowExplain(explanation); }
   else { revBtn.style.display='inline-flex'; }
   // Highlight chips
   zone.querySelectorAll('.sort-chip').forEach((c,i)=>{ c.className='sort-chip placed '+(isOk?'correct':'incorrect'); });
   const revealFn = ()=>{
     ansEl.style.display='block';
-    ansEl.innerHTML=`<span style="font-size:12px;font-weight:900;color:var(--sun-deep)">💡 Đáp án:</span><br>${esc(answer)}`;
-    exShowExplain(explanation||'');
+    // Hiện tất cả đáp án được chấp nhận, không chỉ đáp án đầu — xem formatAnswerForDisplay.
+    ansEl.innerHTML=`<span style="font-size:12px;font-weight:900;color:var(--sun-deep)">💡 Đáp án:</span><br>${nlToBr(esc(formatAnswerForDisplay(answer)))}`;
+    exShowExplain(explanation);
     if(!state.exScore) state.exScore={ok:0,bad:0};
     state.exScore.bad++;
     nextBtn.style.display='inline-flex';
@@ -13975,6 +14141,7 @@ function sortReset(){
   if(chips) chips.querySelectorAll('.sort-chip').forEach(c=>{ c.classList.remove('placed','correct','incorrect'); });
   if(fb) fb.style.display='none';
   if(ansEl) ansEl.style.display='none';
+  _dragSource=null; _dragEl=null; _dragPoolChip=null; _dragInsertBefore=null;
   exShowExplain('');
 }
 
@@ -13997,11 +14164,11 @@ function renderExerciseEditor(){
         <select class="select ex-tr-dir" style="max-width:170px;flex:none">
           ${Object.entries(EX_DIR_LABEL).map(([v,l])=>`<option value="${v}" ${it.direction===v?'selected':''}>${l}</option>`).join('')}
         </select>
-        <textarea class="textarea ex-tr-prompt" rows="1" style="flex:1" placeholder="Câu đề bài...">${esc(it.prompt||'')}</textarea>
-        <textarea class="textarea ex-tr-answer" rows="1" style="flex:1" placeholder="Đáp án đúng...">${esc(it.answer||'')}</textarea>
+        <textarea class="textarea ex-tr-prompt" rows="1" style="flex:1" placeholder="Câu đề bài...">${esc(normalizeManualNewlines(it.prompt||''))}</textarea>
+        <textarea class="textarea ex-tr-answer" rows="1" style="flex:1" placeholder="Đáp án đúng...">${esc(normalizeManualNewlines(it.answer||''))}</textarea>
         <button class="btn btn-sm" onclick="gmExRemoveTranslate(${i})"><i class="ti ti-trash"></i></button>
       </div>
-      <textarea class="textarea ex-tr-explain" rows="1" style="width:100%" placeholder="💡 Giải thích (không bắt buộc)...">${esc(it.explanation||'')}</textarea>
+      <textarea class="textarea ex-tr-explain" rows="1" style="width:100%" placeholder="💡 Giải thích (không bắt buộc)...">${esc(normalizeManualNewlines(it.explanation||''))}</textarea>
     </div>`).join('');
 
   const sortRows = d.sort.map((it,i)=>`
@@ -14010,13 +14177,17 @@ function renderExerciseEditor(){
         <input class="input ex-sort-words" style="flex:1" placeholder="因为 / 今天 / 下雨 / 所以 / 我 / 不去 / 公园" value="${escAttr(it.words||'')}">
         <button class="btn btn-sm" onclick="gmExRemoveSort(${i})"><i class="ti ti-trash"></i></button>
       </div>
-      <textarea class="textarea ex-sort-explain" rows="1" style="width:100%" placeholder="💡 Giải thích (không bắt buộc)...">${esc(it.explanation||'')}</textarea>
+      <!-- Đáp án chấp nhận: mặc định tự ghép nguyên các từ ở trên theo đúng thứ tự (để trống ô
+           này là được). Chỉ cần gõ vào khi câu có NHIỀU cách sắp xếp/diễn đạt đều đúng — phân
+           cách các đáp án bằng dấu "|" (vd "我很高兴|我很开心"), xem parseAnswerAlternatives. -->
+      <input class="input ex-sort-answer" style="width:100%" placeholder="Đáp án chấp nhận (để trống = tự ghép các từ trên; nhiều đáp án cách nhau bằng &quot;|&quot;)..." value="${escAttr(it.answer||'')}">
+      <textarea class="textarea ex-sort-explain" rows="1" style="width:100%" placeholder="💡 Giải thích (không bắt buộc)...">${esc(normalizeManualNewlines(it.explanation||''))}</textarea>
     </div>`).join('');
 
   const mcqRows = (d.mcq||[]).map((it,i)=>`
     <div class="ex-edit-row-mcq" data-idx="${i}">
       <div style="display:flex;gap:8px;align-items:flex-start">
-        <textarea class="textarea ex-mcq-question" rows="1" style="flex:1" placeholder="Câu hỏi trắc nghiệm...">${esc(it.question||'')}</textarea>
+        <textarea class="textarea ex-mcq-question" rows="1" style="flex:1" placeholder="Câu hỏi trắc nghiệm...">${esc(normalizeManualNewlines(it.question||''))}</textarea>
         <button class="btn btn-sm" onclick="gmExRemoveMcq(${i})"><i class="ti ti-trash"></i></button>
       </div>
       ${EX_MCQ_KEYS.map(k=>`
@@ -14025,17 +14196,17 @@ function renderExerciseEditor(){
           <span class="ex-mcq-opt-letter">${k}</span>
           <input class="input ex-mcq-option" data-key="${k}" style="flex:1" placeholder="Đáp án ${k}..." value="${escAttr(it.options?.[k]||'')}">
         </div>`).join('')}
-      <textarea class="textarea ex-mcq-explain" rows="1" style="width:100%;margin-top:6px" placeholder="💡 Giải thích (không bắt buộc)...">${esc(it.explanation||'')}</textarea>
+      <textarea class="textarea ex-mcq-explain" rows="1" style="width:100%;margin-top:6px" placeholder="💡 Giải thích (không bắt buộc)...">${esc(normalizeManualNewlines(it.explanation||''))}</textarea>
     </div>`).join('');
 
   const fillRows = (d.fill||[]).map((it,i)=>`
     <div class="ex-edit-row" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed var(--border,#eee)">
       <div style="display:flex;gap:8px;align-items:flex-start">
-        <textarea class="textarea ex-fill-prompt" rows="1" style="flex:1" placeholder="Câu có chỗ trống, dùng ___ để đánh dấu...">${esc(it.prompt||'')}</textarea>
+        <textarea class="textarea ex-fill-prompt" rows="1" style="flex:1" placeholder="Câu có chỗ trống, dùng ___ để đánh dấu...">${esc(normalizeManualNewlines(it.prompt||''))}</textarea>
         <input class="input ex-fill-answer" style="flex:1" placeholder="Đáp án đúng..." value="${escAttr(it.answer||'')}">
         <button class="btn btn-sm" onclick="gmExRemoveFill(${i})"><i class="ti ti-trash"></i></button>
       </div>
-      <textarea class="textarea ex-fill-explain" rows="1" style="width:100%" placeholder="💡 Giải thích (không bắt buộc)...">${esc(it.explanation||'')}</textarea>
+      <textarea class="textarea ex-fill-explain" rows="1" style="width:100%" placeholder="💡 Giải thích (không bắt buộc)...">${esc(normalizeManualNewlines(it.explanation||''))}</textarea>
     </div>`).join('');
 
   return `
@@ -14078,6 +14249,7 @@ function gmExSyncFromDOM(){
   const sortRows = [...document.querySelectorAll('#gm-ex-sort-rows .ex-edit-row')];
   d.sort = sortRows.map(row => ({
     words: row.querySelector('.ex-sort-words')?.value.trim() || '',
+    answer: row.querySelector('.ex-sort-answer')?.value.trim() || '',
     explanation: row.querySelector('.ex-sort-explain')?.value.trim() || ''
   }));
   const mcqRows = [...document.querySelectorAll('#gm-ex-mcq-rows .ex-edit-row-mcq')];
@@ -14152,9 +14324,11 @@ function gmExBuildPayload(){
     .filter(it => it.prompt && it.answer)
     .map(it => ({ direction: it.direction==='vi-zh'?'vi-zh':'zh-vi', prompt: it.prompt, answer: it.answer, explanation: it.explanation||'' }));
   const sort = d.sort
-    .map(it => ({ words: (it.words||'').split('/').map(s=>s.trim()).filter(Boolean), explanation: it.explanation||'' }))
+    .map(it => ({ words: (it.words||'').split('/').map(s=>s.trim()).filter(Boolean), answer: (it.answer||'').trim(), explanation: it.explanation||'' }))
     .filter(it => it.words.length >= 2)
-    .map(it => ({ words: it.words, answer: it.words.join(''), explanation: it.explanation }));
+    // Nếu có nhập "Đáp án chấp nhận" (hỗ trợ nhiều đáp án cách nhau "|") thì dùng nguyên
+    // văn đó; không thì như cũ, tự ghép các từ theo đúng thứ tự đã nhập làm đáp án duy nhất.
+    .map(it => ({ words: it.words, answer: it.answer || it.words.join(''), explanation: it.explanation }));
   const mcq = (d.mcq||[])
     .filter(it => it.question && it.answer && Object.values(it.options||{}).filter(Boolean).length >= 2 && (it.options||{})[it.answer])
     .map(it => ({ question: it.question, options: it.options, answer: it.answer, explanation: it.explanation||'' }));
@@ -14176,7 +14350,14 @@ function openGrammarModal(id=''){
   const exSrc = g ? gParse(g.exercises, {}) : {};
   window._gmExDraft = {
     translate: (!Array.isArray(exSrc) && Array.isArray(exSrc.translate)) ? exSrc.translate.map(it=>({direction:it.direction==='vi-zh'?'vi-zh':'zh-vi', prompt:it.prompt||'', answer:it.answer||'', explanation:it.explanation||''})) : [],
-    sort: (!Array.isArray(exSrc) && Array.isArray(exSrc.sort)) ? exSrc.sort.map(it=>({words:(it.words||[]).join(' / '), explanation:it.explanation||''})) : [],
+    sort: (!Array.isArray(exSrc) && Array.isArray(exSrc.sort)) ? exSrc.sort.map(it=>{
+      const wordsArr = it.words||[];
+      // Chỉ điền sẵn ô "Đáp án chấp nhận" nếu trước đó người soạn ĐÃ chủ động ghi đè (khác với
+      // chuỗi tự ghép mặc định) — nếu không, để trống để vẫn tự động ghép lại theo từ mới nếu
+      // sau này người soạn sửa/thêm/bớt từ, thay vì bị "đông cứng" theo đáp án cũ.
+      const autoAnswer = wordsArr.join('');
+      return { words: wordsArr.join(' / '), answer: (it.answer && it.answer!==autoAnswer) ? it.answer : '', explanation: it.explanation||'' };
+    }) : [],
     mcq: (!Array.isArray(exSrc) && Array.isArray(exSrc.mcq)) ? exSrc.mcq.map(it=>({question:it.question||'', options:{A:it.options?.A||'',B:it.options?.B||'',C:it.options?.C||'',D:it.options?.D||''}, answer:it.answer||'', explanation:it.explanation||''})) : [],
     fill: (!Array.isArray(exSrc) && Array.isArray(exSrc.fill)) ? exSrc.fill.map(it=>({prompt:it.prompt||'', answer:it.answer||'', explanation:it.explanation||''})) : []
   };
@@ -15213,7 +15394,7 @@ function openVocabModal(id){
     </div>
     <div class="form-group">
       <label class="label">🔊 Audio ví dụ</label>
-      ${splitExamples(w.audio_example_urls ? '' : w.example_original).map((_,i)=>{
+      ${splitExamples(w.example_original).map((_,i)=>{
         const urls = parseAudioExampleUrls(w.audio_example_urls);
         return `<div class="row" style="margin-bottom:6px">
           <span style="font-size:11px;font-weight:800;color:var(--muted);width:52px">Câu ${i+1}</span>
